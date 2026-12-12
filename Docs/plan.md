@@ -1,6 +1,6 @@
 # Atelier Crème — 남은 작업 계획 (Implementation Plan)
 
-> **작성일**: 2026-07-08 · **개정**: 2026-09-17 (Sprint 1 정리 — EPIC-E/H/J 상태 정정, 잔여를 Jira DC-113~115로 등록) / 2026-07-29 (정보구조 개편·문의사항 정본 편입 — EPIC-M/N 신설) / 2026-07-27 (EPIC-C~G·L 완료, 도서·강사 정본화 반영 / Jira DC 동기화)
+> **작성일**: 2026-07-08 · **개정**: 2026-12-12 (9/17 이후 진행분 반영 — DC-33·109·114·69·71·플라밍고 히어로·Hallmark 폴리시, 남은 작업 재정렬) / 2026-09-17 (Sprint 1 정리 — EPIC-E/H/J 상태 정정, 잔여를 Jira DC-113~115로 등록) / 2026-07-29 (정보구조 개편·문의사항 정본 편입 — EPIC-M/N 신설) / 2026-07-27 (EPIC-C~G·L 완료, 도서·강사 정본화 반영 / Jira DC 동기화)
 > **기준 문서**: PRD v1.1(정본) · TechSpec v1.1(정본) · DBSchema v1.0(정본) · UXGuide v2.0(as-built)
 > **목적**: 가이드 문서(목표 스펙)와 현재 코드(`src/`)를 비교해 **남은 구현 작업**을 정리한다.
 >
@@ -18,6 +18,12 @@
 > - 2026-08-12 **EPIC-I 성능 축 완료** — 카탈로그 캐싱(DC-51). 공개 조회를 `unstable_cache`+태그 `catalog`으로 감싸고 쓰기 라우트 6곳이 `revalidateTag`로 무효화. 쿠키 없는 `lib/supabase/public.ts` 신설, 상세는 공개부/세션부 분리. 홈 575ms→40ms. 회귀 방지 게이트 `lib/cache-tags.test.ts`(무효화 누락·캐시 내 쿠키 클라이언트 사용을 소스 스캔으로 차단).
 > - 2026-09-16 **Mux 웹훅(DC-111)** — 인코딩 완료를 폴링 대신 `POST /api/mux/webhook` 통보로 수신, 교체 업로드 경합 2건 처리. `/landing` 스크럽 히어로 후보 병합(`208c748`, noindex·내비 미연결).
 > - 2026-09-17 **Sprint 1 정리** — Jira 미완료 대조. DC-70·33·30·21은 완료 기준 미충족으로 코멘트만 기록(상태 유지). Jira에 없던 잔여를 DC-113(접근성)·DC-114(advisor 보안 지적)·DC-115(랜딩 채택 결정)로 등록.
+> - 2026-09-17 **결제 실패 안내·서버 오류 다국어화(DC-33·109)** — 사유별 안내와 `describeProblem`/`useProblemMessage`로 `detail` 직접 노출 제거(`16d971c`).
+> - 2026-09-18 **DC-114 advisor 보안 정리** — RLS 헬퍼를 `private` 스키마로 이전(`public.*`는 anon 실행권 없는 INVOKER 래퍼), `course_catalog` invoker 전환(`ddb5d42`). **DC-69 Husky+lint-staged 커밋 게이트**(`a112870`).
+> - 2026-09-21 **DC-71 Playwright 로그인 스모크**(`d9b158e`, 프로덕션 빌드 3101 포트 + E2E 전용 계정 멱등 생성). 모바일 스크럽 강등 수정(`67ace2e`).
+> - 2026-10-01 **Motion 13 도입** — `MotionProvider`(LazyMotion strict), 모달·토스트 퇴장 애니메이션·랜딩 CTA 프레스 피드백(`9fc6f89`), 퇴장 중 포커스 버그 수정(`524a5f9`), 모바일 주소창 접힘 스크럽 덜컹임 수정(`043d000`).
+> - 2026-10-21 **홈 히어로를 플라밍고 스크롤 스크럽으로 교체**(`04604d7`, `/landing2` 비교 경로 거쳐 확정). 구 `MeringueHero`는 미마운트.
+> - 2026-11-17~24 **Hallmark 폴리시 + 선택적 구조 재설계**(홈·클래스·소개, `fb2784c`), 코드 리뷰 후속(금액 로케일 포맷·진행 막대·미사용 코드, `0c3bf63`), 모바일 플라밍고 잘림·문구 정렬 정리(`b11b9ff`) → main 병합 `0c531f0`.
 
 ---
 
@@ -27,11 +33,11 @@
 |------|------------------|--------------------|
 | 프레임워크 | Next.js 15 App Router (SSR/RSC/ISR) | ✅ **Next.js 15 App Router** (이관 완료, `/[locale]` 라우팅) |
 | 백엔드/DB | Supabase (Postgres + Auth + Storage + RLS) | 🔄 **스키마 적용됨**(EPIC-B) — 10테이블·RLS·함수·뷰 `sowoo` 프로젝트에 생성. 프런트 연동은 EPIC-C~G |
-| 인증 | Supabase Auth (이메일+OAuth, role) | ✅ **Supabase Auth**(이메일)·세션·role 가드. OAuth는 프로바이더 설정 대기 |
+| 인증 | Supabase Auth (이메일+OAuth, role) | ✅ **Supabase Auth**(이메일+Google)·세션·role 가드. Apple 제외 |
 | 결제 | TossPayments 서버검증+Webhook 멱등 | ✅ **Toss v2 위젯 + 서버 주문/승인검증/웹훅**(테스트 키). 실가맹 키 교체만 남음 |
-| 영상 | Mux 서명 재생 URL + 워터마크 | **네이티브 `<video>`** + 샘플 mp4, 보안 없음 |
-| 진도/수강권 | DB `progress`/`enrollments` + RLS | 🔄 **수강권은 enrollments 실연동**(구매→발급→표시). 진도(progress)는 로컬 state(EPIC-E) |
-| i18n | next-intl 라우팅 기반 | 🔄 **next-intl 골격 완료**(`/ko`·`/en`, ~40키 이전). 나머지 KO 하드코딩은 EPIC-K |
+| 영상 | Mux 서명 재생 URL + 워터마크 | ✅ **Mux 서명 재생·워터마크·웹훅**(EPIC-E). 실제 업로드→재생 사람 검증만 남음 |
+| 진도/수강권 | DB `progress`/`enrollments` + RLS | ✅ **enrollments·progress 실연동**(`POST /api/progress`, 서버 clamp) |
+| i18n | next-intl 라우팅 기반 | ✅ **고객 화면 문구 메시지화 완료**(EPIC-K). 강좌 DB 콘텐츠 영문화(DC-108)만 남음 |
 | 화면 UI | 9개 화면 스펙(도서 F-19·강사 F-18 정본 편입) | ✅ **9개 화면 라우트화 완료**, 반응형 ✅ |
 
 > ℹ️ **스택은 정본과 일치**: Tailwind CSS **4.x**(`@theme` 토큰)와 **GSAP + ScrollTrigger**(히어로 줌 리빌, `MeringueHero` = TS-COMP-S6)는 TechSpec §1 정본 스택 → 이관 후에도 유지(GSAP는 `ssr:false`+reduced-motion 가드 적용됨).
@@ -164,15 +170,18 @@
   - ⚠️ **TanStack Query는 의도적 제외** — 이 앱은 서버 상태를 전부 RSC로 가져오고 전역 클라이언트 스토어가 없다(TechSpec의 TanStack/Zustand는 to-be 표기이며 둘 다 미설치). 도입해도 캐싱을 맡길 소비처가 없어 ISR+태그로 대체했다.
   - ⚠️ **프리렌더는 별개 문제** — `setRequestLocale`을 레이아웃에 넣어 `/login`·`/instructor`가 처음으로 정적 생성됐지만, 홈·`/about`·`/books`는 여전히 빌드 산출물에 HTML이 없다(원인 미규명, DC-51 이전부터 그랬다). 위 수치의 출처는 정적 셸이 아니라 Data Cache다.
 - **성능 잔여**: DB 인덱스/RLS 최적화, 홈·소개 페이지 프리렌더 미달 원인 규명.
-- **에러(P0)**: RFC 7807 응답, Error Boundary, 결제 실패 사유별 다국어 메시지.
-- **보안(P0)**: ✅ Zod 입력검증·Problem Details 적용. 🔲 Supabase advisor 지적(`course_catalog` SECURITY DEFINER 뷰, RPC anon 실행 권한) → **Jira DC-114**, Auth 설정 점검 → DC-30.
+- ✅ **에러(P0)**: RFC 7807 응답, Error Boundary, 결제 실패 사유별 다국어 메시지(DC-33·109, 2026-09-17).
+- **보안(P0)**: ✅ Zod 입력검증·Problem Details 적용. ✅ Supabase advisor 지적(`course_catalog` SECURITY DEFINER 뷰, RPC anon 실행 권한)은 **DC-114로 정리**(2026-09-18). 🔲 Auth 설정 점검 → DC-30.
 - **관측성(P1)**: Sentry, Supabase Logs, 분석 이벤트(PRD-M-01~05).
 - **참조**: PRD-NF-01/02/08, TS §6
 
 ### EPIC-J · 개발 인프라 (P0 병행)
 - ✅ **pnpm, Biome** 전환 완료(EPIC-A). ✅ Supabase CLI 마이그레이션 구조(`supabase/migrations/`) 도입(EPIC-B).
 - ✅ **Vitest** 도입(15파일 231건, 2026-09-17). 단 DC-70 수용 기준(쿠폰·수강권 멱등·금액 조작 테스트)은 DB RPC에 묶여 미충족.
-- 🔲 남은 것: Husky+lint-staged(DC-69), Playwright(결제·시청 E2E, DC-71·72), CI/CD 파이프라인·Vercel 환경 분리(DC-73).
+- ✅ **Husky+lint-staged**(DC-69, 2026-09-18) — 스테이징 파일에만 biome + TS 변경 시 `tsc --noEmit`.
+- ✅ **Playwright 로그인 스모크**(DC-71, 2026-09-21) — 학습·결제 흐름 E2E는 미착수.
+- ✅ **CI 워크플로**(2026-12-12) — `.github/workflows/ci.yml`: lint(포맷터 끔)·typecheck·test·build(자리표시 env). 첫 GitHub 실행 확인 대기.
+- 🔲 남은 것: 학습·시청 E2E 확장(DC-72, §12 학습 화면 9건 자동화), Vercel 환경 분리·CI에 E2E 연결(시크릿 필요).
 - **참조**: TS §1.4, §7
 
 ### EPIC-K · i18n 완성 (P1) — ✅ **화면 문구 완료**(2026-08-05, = Jira DC-62·63·64·65)
@@ -237,7 +246,7 @@
 ## 5. 선결 결정 사항 (Open Decisions)
 
 1. ~~**아키텍처 경로**~~ → ✅ **해소**: Next.js 15 App Router 이관 완료(EPIC-A).
-2. **범위/속도** — 기능 EPIC(A~N) 구현 완료. 다음은 **결제 GA 경로**(DC-33·109 → DC-31 사람 e2e) → 운영 안전망(DC-73·53·69·30·114) → 품질(DC-71·72·21·108·113).
+2. **범위/속도** — 기능 EPIC(A~N) 구현 완료, DC-33·109·114·69·71도 완료. 다음은 **운영 안전망**(DC-73 CI → DC-53 Sentry → DC-30 Auth 설정) → **결제 GA 경로**(DC-31 사람 e2e·§12 #14~16 → 실 가맹 `live_` 키·웹훅 등록) → 품질(DC-72·70·21·108·113·115).
 3. **결제 계정** — ✅ 개발은 **테스트(샌드박스) 키**로 진행(실결제 없음). 실 가맹(해외카드 MID) 계약 후 `live_` 키 교체 + 웹훅 URL 등록 필요(GA 전).
 4. ~~**Supabase 계정**~~ → ✅ **해소**: `sowoo` 프로젝트(`ptwgrmdtzdphervuanxi`)에 스키마 적용. **Mux 계정**은 EPIC-E 착수 전 필요(별도 미해결). 로컬 검증용 Docker는 미설치(2026-07-08 확인) — 원격 프로젝트로 대체 검증 중.
 5. **도서 외부 커머스 URL** — 네이버쇼핑/쿠팡 실제 판매 링크 미확보. `books.external_purchase_url`은 현재 시드에 **플레이스홀더**로 입력됨 → 실값 확보 후 갱신 필요.
@@ -262,8 +271,48 @@
 
 *EPIC-A·B·C·D·E·F·G·L·M·N 완료. **EPIC-K(i18n) 화면 문구 완료**(2026-08-05) — 잔여는 강좌 DB 콘텐츠 영문화(Jira **DC-108**)뿐이며 코드가 아니라 데이터 작업이다.*
 
-*다음 착수 권장: EPIC-I의 접근성 축(DC-54·55·56·57)은 2026-08-06 완료, **성능 축(DC-51)은 2026-08-12 완료**. 남은 것은 **DC-53 Sentry**(외부 DSN 발급 필요 — 코드리뷰 L-2에서 넣은 `console.error`를 제대로 대체할 자리)다. 그다음은 **EPIC-J 인프라(DC-12)** — DC-69 Husky, DC-71/72 Playwright, DC-73 CI. DC-71/72는 `CodeReview §12`의 수동 검증 18건 중 학습 화면 9건을 영구 자동화하므로 레버리지가 가장 크다.*
+*(2026-12-12 갱신) 남은 작업은 아래 **§7 우선순위 계획**을 따른다.*
+
+*(이전 권장, 9/17 이전 기준) 다음 착수 권장: EPIC-I의 접근성 축(DC-54·55·56·57)은 2026-08-06 완료, **성능 축(DC-51)은 2026-08-12 완료**. 남은 것은 **DC-53 Sentry**(외부 DSN 발급 필요 — 코드리뷰 L-2에서 넣은 `console.error`를 제대로 대체할 자리)다. 그다음은 **EPIC-J 인프라(DC-12)** — DC-69 Husky, DC-71/72 Playwright, DC-73 CI. DC-71/72는 `CodeReview §12`의 수동 검증 18건 중 학습 화면 9건을 영구 자동화하므로 레버리지가 가장 크다.*
 
 *외부 입력 대기: EPIC-D 결제 e2e(service_role 키)·실 가맹 키(§5-3/7), EPIC-L 도서 판매 URL(§5-5), DC-95 Supabase 대시보드 설정.*
 
 *⚠️ **사람 검증 미완 누적**: `Docs/CodeReview-2026-07.md` §12에 18건이 모여 있다(결제 3건은 Toss 본인인증 때문에 자동화 불가).*
+
+---
+
+## 7. 남은 작업 우선순위 계획 (2026-12-12)
+
+정렬 기준: **출시를 막는가** · **사람/외부 입력 없이 바로 할 수 있는가**. 기능 EPIC은 모두 구현됐고, 남은 것은 운영 안전망·출시 준비·품질이다.
+
+### 1순위 — 바로 착수 가능, 이후 작업의 토대
+| # | 작업 | 이유 | 필요한 입력 | 상태 |
+|---|---|---|---|---|
+| 1 | CI 파이프라인(lint·typecheck·test·build) | 검증이 로컬 pre-commit뿐이라 main에 깨진 코드를 막을 장치가 없다 | 없음(Vercel 환경 분리만 대시보드) | ✅ 워크플로 추가, 첫 실행 확인 대기 |
+| 2 | 랜딩 후보 라우트 정리(`/landing`·`/landing2`) | 홈이 플라밍고로 확정돼 결정만 남음 | 삭제/유지 결정 | 🔲 |
+| 3 | Auth 설정 점검(유출 비밀번호 보호 등) | 토글 수준이나 보안 효과 큼 | Supabase 대시보드 | 🔲 |
+
+### 2순위 — 출시 차단(외부 대기가 길어 일찍 시작)
+| # | 작업 | 비고 |
+|---|---|---|
+| 4 | Sentry 도입 | 결제·재생 토큰 오류가 지금은 `console.error`뿐. DSN만 받으면 코드는 반나절 |
+| 5 | 해외카드 가맹 계약 진행 | 코드가 아니라 계약 — 리드타임이 길어 6의 선행 조건. 지금 시작 |
+| 6 | 결제 사람 e2e → 실 가맹 `live_` 키 교체·웹훅 등록 | Toss 본인인증으로 자동화 불가. 실결제·쿠폰 취소 원복·전액 환불 3건 |
+| 7 | 사람 검증 18건(`CodeReview-2026-07.md` §12) | 6과 같은 날 묶어서 진행 |
+
+### 3순위 — 품질 보강(출시 전 권장)
+| # | 작업 | 비고 |
+|---|---|---|
+| 8 | 결제·수강권 불변식 테스트 보강 | DB 없이 가능한 순수 판정 로직(`lib/payments/policy.ts` 등) 쪽 커버리지 확대 |
+| 9 | E2E 확장(학습·시청) | 7의 학습 화면 9건을 영구 자동화 |
+| 10 | 강좌 콘텐츠 영문화 | 코드가 아니라 DB 데이터. `/en` 품질에 직결 |
+| 11 | 접근성 잔여 | 플레이어 키보드 단축키, 모달 배경 `inert`, 표 `aria-sort` |
+
+### 4순위 — 출시 후로 미뤄도 됨
+홈·`/about`·`/books` 프리렌더 원인 규명 · 분석 이벤트(PRD-M-01~05) · 결제·진도 라우트에 `assertSameOrigin` 확대 · 자료 제목 다국어 입력 · 도서 3번째 쿠팡 링크·운영자 계정 확정 · v1.1(알리페이/위챗, zh-CN, 구독, DRM).
+
+### 진행 순서
+1. **이번 주**: 1(CI)·2(랜딩 정리) → 5(가맹 계약) 병행 시작
+2. **그다음**: 4(Sentry) → 3(대시보드 설정)
+3. **계약이 풀리는 시점**: 6·7을 하루에 묶어 진행
+4. **그 사이 빈 시간**: 8~11
