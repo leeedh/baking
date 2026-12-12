@@ -6,6 +6,10 @@ This file provides guidance to Codex when working with code in this repository.
 
 **Atelier Crème** (`atelier-creme`) — a French-baking masterclass (VOD) platform. Next.js 15 App Router + Supabase (Auth/DB/Storage/RLS) + Mux (signed video) + TossPayments v2 (KRW settlement). Bilingual: Korean (`ko`, default) and English (`en`). Code comments and user-facing copy are Korean.
 
+## 리뷰 출력 언어
+
+**코드 리뷰(`/codex:review`·`/codex:adversarial-review` 포함)의 모든 출력 — 요약, 지적 제목, 본문, 실패 시나리오 — 은 한국어로 작성할 것.** 파일 경로·식별자·코드·명령어·고유명사는 원문 그대로 둔다. 심각도 표기(`[P1]` 등)와 `file:line` 형식도 유지한다.
+
 ## Commands
 
 Package manager is **pnpm** (enforced by `vercel.json` and the `pnpm` block in `package.json`).
