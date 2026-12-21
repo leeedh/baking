@@ -153,21 +153,22 @@
     "tabIntro": "About the Class",
     "tabCurriculum": "Curriculum ({count} lessons)",
     "tabReviews": "Reviews ({count})",
-    "introHeading": "Premium Session Overview",
-    "recipeHeading": "Recipes you will learn in this class",
-    "recipeItems": [
-      "Coque assembly recipe with flawless consistency",
-      "Hazelnut concentration using French gourmet butter",
-      "Sugar balance and infusion ratios for pistachio praline",
-      "Temperature mapping for seasonal fruit confiture"
-    ],
-    "benefitHeading": "Downloads included for students",
-    "benefitItems": [
-      "[PDF] The chef's own decimal-precision formula sheet",
-      "[PDF] Oven temperature deviation correction template",
-      "Full precision script, Korean and Taiwanese translations combined",
-      "Lifetime unlimited online Q&A access"
-    ],
+    "sectionNavLabel": "Jump to a section",
+    "reviewsHeading": "Student reviews",
+    "sections": {
+      "galleryEyebrow": "Finished pieces",
+      "galleryTitle": "What you will make",
+      "skillsEyebrow": "Key techniques",
+      "skillsTitle": "Techniques you will learn",
+      "audienceEyebrow": "Who it is for",
+      "audienceTitle": "Recommended for",
+      "materialsEyebrow": "What to prepare",
+      "materialsTitle": "Ingredients & tools",
+      "materialsRequired": "Essential",
+      "materialsOptional": "Nice to have",
+      "faqEyebrow": "FAQ",
+      "faqTitle": "Frequently asked questions"
+    },
     "noticeHeading": "Before you enroll",
     "noticeBody": "This is a pre-produced, high-definition recorded VOD stream rather than a one-time live session, and lifetime access is granted the moment you pay. Unlike other platforms there is no time limit, so you can finish it whenever you like. Credit cards issued outside Korea are fully supported.",
     "previewNotice": "💡 Lesson 1 is a free orientation that anyone can watch without signing in or paying.",

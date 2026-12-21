@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { defaultCoursePage } from '@/lib/course-page/defaults';
+import { parseCoursePage } from '@/lib/course-page/schema';
 import { pickLocale } from '@/lib/i18n-json';
 import { getAdminInquiries } from '@/lib/inquiries';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -157,7 +159,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
   );
   if (!course) return null;
 
-  const [{ data }, { data: materialRows }] = await Promise.all([
+  const [{ data }, { data: materialRows }, pageRows] = await Promise.all([
     admin
       .from('lessons')
       .select(
@@ -170,6 +172,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       .select('id, lesson_id, title, size_bytes, lessons!inner(course_id)')
       .eq('lessons.course_id', courseId)
       .order('created_at', { ascending: true }),
+    getCoursePageRows(admin, courseId),
   ]);
 
   // 자료를 차시별로 묶는다(운영자 화면은 ko 표기 기준).
@@ -222,5 +225,39 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       status: course.status === 'published' ? 'published' : 'draft',
     },
     lessons,
+    page: pageRows,
+  };
+}
+
+/**
+ * 상세페이지 초안·게시 상태. 편집 대상은 초안 → 공개본 → 기본 템플릿 순으로 고른다
+ * (처음 여는 클래스는 템플릿에서 시작하고, 게시만 해 두고 초안이 없는 경우도 이어서 고친다).
+ *
+ * 형식이 어긋난 jsonb는 버리고 다음 후보로 넘어간다 — 편집기가 열리지 않는 것보다
+ * 템플릿에서 다시 시작하는 편이 낫다.
+ */
+async function getCoursePageRows(
+  admin: ReturnType<typeof createAdminClient>,
+  courseId: string,
+): Promise<AdminCourseEditorData['page']> {
+  const [draftRes, publishedRes] = await Promise.all([
+    admin
+      .from('course_page_drafts')
+      .select('sections, updated_at')
+      .eq('course_id', courseId)
+      .maybeSingle(),
+    admin
+      .from('courses')
+      .select('page_sections, page_published_at')
+      .eq('id', courseId)
+      .maybeSingle(),
+  ]);
+
+  const draft = parseCoursePage(draftRes.data?.sections);
+  const published = parseCoursePage(publishedRes.data?.page_sections);
+  return {
+    draft: draft ?? published ?? defaultCoursePage(),
+    draftUpdatedAt: draft ? (draftRes.data?.updated_at ?? null) : null,
+    publishedAt: publishedRes.data?.page_published_at ?? null,
   };
 }

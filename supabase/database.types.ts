@@ -108,6 +108,39 @@ export type Database = {
         }
         Relationships: []
       }
+      course_page_drafts: {
+        Row: {
+          course_id: string
+          sections: Json
+          updated_at: string
+        }
+        Insert: {
+          course_id: string
+          sections: Json
+          updated_at?: string
+        }
+        Update: {
+          course_id?: string
+          sections?: Json
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_page_drafts_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: true
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "course_page_drafts_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: true
+            referencedRelation: "course_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       courses: {
         Row: {
           category: string | null
@@ -118,6 +151,8 @@ export type Database = {
           instructor_title: Json
           level: string | null
           list_price_krw: number | null
+          page_published_at: string | null
+          page_sections: Json | null
           price_krw: number
           slug: string
           status: string
@@ -135,6 +170,8 @@ export type Database = {
           instructor_title?: Json
           level?: string | null
           list_price_krw?: number | null
+          page_published_at?: string | null
+          page_sections?: Json | null
           price_krw?: number
           slug: string
           status?: string
@@ -152,6 +189,8 @@ export type Database = {
           instructor_title?: Json
           level?: string | null
           list_price_krw?: number | null
+          page_published_at?: string | null
+          page_sections?: Json | null
           price_krw?: number
           slug?: string
           status?: string

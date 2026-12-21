@@ -123,6 +123,13 @@ Issues a short-lived signed Mux JWT after verifying enrollment (or `is_preview`)
 ### 문의사항(Inquiries, DC-97)
 **1:1 비공개**: `inquiries` RLS는 `owner-or-admin`(작성자 본인 OR `is_admin()`)이라 목록·상세는 **라우트 없이 RSC에서 쿠키 클라이언트로 직접 조회**한다(`src/lib/inquiries.ts` — 같은 쿼리가 작성자에겐 본인 것만, 운영자에겐 전체를 돌려주므로 앱에서 소유자 필터를 중복하지 말 것). 쓰기는 `POST /api/inquiries`(세션에서 `user_id` 주입)·`PATCH /api/admin/inquiries/[id]`(`requireAdmin`, `answered_by/at` 서버 주입)만 경유한다. 운영자 답변 UI는 별도 라우트가 아니라 `DashboardScreen`의 "문의 · 답변 관리" 섹션이며, 초기 데이터는 `getAdminDashboard()`가 함께 실어 준다.
 
+### 클래스 상세페이지 섹션 (강사 직접 제작형)
+상세페이지는 탭이 아니라 **롱폼 섹션**이다. 강사가 고르는 것은 섹션 순서·숨김·**배경 톤**(`light`/`white`/`dark`)·**배치(variant)**뿐이고, 서체·색·여백은 렌더러(`components/course-page/CoursePageSections.tsx`)와 `lib/course-page/tones.ts`가 정한다 — HTML·인라인 스타일을 저장하지 않는다. 스키마는 `lib/course-page/schema.ts`(섹션 종류마다 하나, `hero` 맨 위 고정, 자동 섹션 `hero`·`curriculum`은 숨김 불가, 사진은 `course-images/pages/<courseId>/`의 우리 URL만).
+
+**초안과 공개본이 분리돼 있다**: 초안은 `course_page_drafts`(운영자 전용, 자동저장 `PUT /api/admin/courses/[id]/page`), 공개본은 `courses.page_sections`(게시 `POST …/page/publish`만 쓴다). 초안을 별도 테이블에 둔 이유는 자동저장이 `courses`를 쓰지 않아 **캐시 무효화를 일으키지 않게** 하려는 것 — 초안 쓰기에 `revalidateTag`를 붙이지 말고, 공개본 쓰기(courses)는 `cache-tags.test.ts`가 자동 감시한다. 게시 시각에는 복사한 초안의 `updated_at`을 기록한다(`lib/course-page/status.ts`의 "게시 안 된 수정" 판정이 그 비교다). 공개본은 상세에서만 따로 읽는다 — `CATALOG_COLUMNS`(목록과 공유)에 넣지 말 것. 게시본이 없거나 형식이 어긋나면 대표 요약 + 커리큘럼으로 폴백한다.
+
+렌더러는 뷰포트가 아니라 **컨테이너 쿼리**(`@container`·`@md:`)로 반응한다 — 편집기 미리보기를 모바일 폭으로 좁혔을 때 실제 휴대폰처럼 접히게 하려는 것이니 `sm:`/`md:`로 바꾸지 말 것. 자동 섹션(hero·curriculum) 안에 `text-brown` 같은 고정 글자색을 두면 어두운 톤에서 글자가 사라진다 — 톤 클래스를 상속받게 할 것. 운영자 작성본 미리보기는 `/[locale]/admin/courses/[id]/preview`(`getCoursePreview`, service_role·무캐시 — role 가드 뒤에서만 호출).
+
 ### 도서(Books)
 도서는 **추천 큐레이션**(외부 쿠팡 판매, 파트너스 제휴)으로, 자체 결제·배송이 없다. 데이터는 `books` 테이블이 아니라 **정적 상수 `src/lib/books-data.ts`**에서 오며(`getBooks()` in `src/lib/books.ts`), 표지는 로컬 자산(`public/books/`). `books` 테이블·seed는 이력용으로 존치되지만 앱은 읽지 않는다.
 

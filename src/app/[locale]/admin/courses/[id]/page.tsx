@@ -19,5 +19,7 @@ export default async function AdminCourseEditorPage({
   const data = await getCourseEditor(id);
   if (!data) notFound();
 
-  return <CourseEditor course={data.course} initialLessons={data.lessons} />;
+  return (
+    <CourseEditor course={data.course} initialLessons={data.lessons} initialPage={data.page} />
+  );
 }

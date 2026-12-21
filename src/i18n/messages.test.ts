@@ -86,6 +86,7 @@ describe('messages/{ko,en}.json 정합성', () => {
 const I18N_DONE: string[] = [
   'AboutScreen.tsx',
   'DetailScreen.tsx', // DC-62
+  'course-page/CoursePageSections.tsx', // 강사 직접 제작형 상세페이지 섹션
   'PaymentScreen.tsx', // DC-63
   'PlayerScreen.tsx', // DC-63
   'LoginScreen.tsx', // DC-64

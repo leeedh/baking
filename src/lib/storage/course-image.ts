@@ -1,0 +1,60 @@
+/**
+ * course-images 버킷 공용 규칙 — 커버 이미지와 상세페이지 섹션 사진이 함께 쓴다.
+ *
+ * 버킷은 공개 읽기지만 쓰기 정책이 없어 업로드는 반드시 service_role 라우트를 경유한다
+ * (20260812085948_course_images_storage.sql). 순수 함수만 두어 테스트할 수 있게 한다.
+ */
+export const COURSE_IMAGE_BUCKET = 'course-images';
+export const COURSE_IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 버킷 file_size_limit과 동일
+export const COURSE_IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type CourseImageMime = (typeof COURSE_IMAGE_MIME)[number];
+
+export const COURSE_IMAGE_EXT: Record<CourseImageMime, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const PUBLIC_MARKER = `/storage/v1/object/public/${COURSE_IMAGE_BUCKET}/`;
+
+/** 상세페이지 섹션 사진의 키 접두어. 클래스 삭제 시 이 접두어째 정리한다. */
+export function pageImagePrefix(courseId: string): string {
+  return `pages/${courseId}/`;
+}
+
+/**
+ * 매직바이트로 실제 이미지 형식을 확인한다. file.type은 클라이언트가 보낸 값이고
+ * 버킷의 allowed_mime_types도 우리가 지정한 contentType을 믿으므로, 내용을 직접 본다.
+ */
+export function sniffImage(bytes: Uint8Array): CourseImageMime | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return 'image/png';
+  }
+  const ascii = (from: number, to: number) =>
+    String.fromCharCode(...Array.from(bytes.slice(from, to)));
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+/**
+ * URL이 우리 버킷의 객체면 그 키를 돌려준다(교체·삭제 시 정리용).
+ * seed의 외부 URL(Unsplash 등)은 우리 것이 아니므로 null.
+ */
+export function ownedImageKey(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const at = url.indexOf(PUBLIC_MARKER);
+  if (at === -1) return null;
+  const key = url.slice(at + PUBLIC_MARKER.length).split('?')[0];
+  return key ? decodeURIComponent(key) : null;
+}
+
+/**
+ * 상세페이지 섹션 사진으로 받아도 되는 URL인가 — https이고, 우리 버킷의
+ * `pages/` 아래 객체여야 한다. 외부 이미지 링크를 섹션에 심는 것을 막는다.
+ */
+export function isOwnedPageImageUrl(url: string): boolean {
+  if (!url.startsWith('https://')) return false;
+  const key = ownedImageKey(url);
+  return !!key && key.startsWith('pages/') && !key.includes('..');
+}

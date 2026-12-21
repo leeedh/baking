@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { defaultCoursePage } from './defaults';
+import { hasContent, toSectionViews } from './view';
+
+describe('상세페이지 화면 매핑', () => {
+  it('빈 템플릿은 자동 섹션(hero·curriculum)만 남는다', () => {
+    expect(toSectionViews(defaultCoursePage(), 'ko').map((s) => s.type)).toEqual([
+      'hero',
+      'curriculum',
+    ]);
+  });
+
+  it('숨긴 섹션은 내용이 있어도 빠진다', () => {
+    const p = defaultCoursePage();
+    const a = p.sections[3];
+    if (a.type === 'audience') {
+      a.items = [{ ko: '입문자' }];
+      a.hidden = true;
+    }
+    expect(toSectionViews(p, 'ko').some((s) => s.type === 'audience')).toBe(false);
+  });
+
+  it('로케일 값이 없으면 ko로 폴백하고, 빈 항목은 버린다', () => {
+    const p = defaultCoursePage();
+    const a = p.sections[3];
+    if (a.type === 'audience')
+      a.items = [{ ko: '입문자', en: 'Beginners' }, { ko: '홈베이커' }, { ko: '  ' }];
+    const view = toSectionViews(p, 'en').find((s) => s.type === 'audience');
+    expect(view && view.type === 'audience' ? view.items : []).toEqual(['Beginners', '홈베이커']);
+  });
+
+  it('FAQ는 질문과 답이 모두 있어야 내용으로 친다', () => {
+    const p = defaultCoursePage();
+    const f = p.sections[6];
+    if (f.type === 'faq') {
+      f.items = [{ q: { ko: '오븐 크기?' }, a: { ko: '' } }];
+      expect(hasContent(f)).toBe(false);
+      f.items[0].a = { ko: '미니 오븐도 됩니다.' };
+      expect(hasContent(f)).toBe(true);
+    }
+  });
+
+  it('섹션 순서를 지킨다', () => {
+    const p = defaultCoursePage();
+    const a = p.sections[3];
+    if (a.type === 'audience') a.items = [{ ko: '입문자' }];
+    // 추천 대상을 커리큘럼 뒤로 옮긴다.
+    const [audience] = p.sections.splice(3, 1);
+    p.sections.splice(5, 0, audience);
+    expect(toSectionViews(p, 'ko').map((s) => s.type)).toEqual(['hero', 'curriculum', 'audience']);
+  });
+});

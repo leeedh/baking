@@ -1,3 +1,6 @@
+import type { CoursePage } from '@/lib/course-page/schema';
+import type { SectionView } from '@/lib/course-page/view';
+
 export interface ClassItem {
   id: string;
   title: string;
@@ -78,6 +81,11 @@ export interface CourseDetail {
   courseId: string;
   chapters: DetailChapter[];
   reviews: ReviewItem[];
+  /**
+   * 강사가 구성한 상세페이지 섹션(게시본을 현재 로케일로 매핑, 숨김·빈 섹션 제외).
+   * 게시한 적이 없으면 null — 화면은 대표 요약 + 커리큘럼으로 폴백한다.
+   */
+  pageSections: SectionView[] | null;
   /** 활성 수강권 보유 여부 — 후기 작성 폼 노출 조건(DC-60). */
   canReview: boolean;
   /** 이미 작성한 본인 후기(클래스당 1건). 없으면 null. */
@@ -203,8 +211,19 @@ export interface AdminCourseInfo {
   status: 'draft' | 'published';
 }
 
-/** 클래스 통합 편집기 서버 로드 결과(클래스 정보 + 커리큘럼). */
+/** 편집기의 상세페이지 상태(초안 + 게시 시각). */
+export interface AdminCoursePage {
+  /** 편집 대상. 초안이 없으면 공개본, 그것도 없으면 기본 템플릿. */
+  draft: CoursePage;
+  /** 초안 저장 시각(없으면 아직 저장한 초안이 없다). */
+  draftUpdatedAt: string | null;
+  /** 마지막 게시 시각(없으면 한 번도 게시하지 않았다). */
+  publishedAt: string | null;
+}
+
+/** 클래스 통합 편집기 서버 로드 결과(클래스 정보 + 커리큘럼 + 상세페이지). */
 export interface AdminCourseEditorData {
   course: AdminCourseInfo;
   lessons: AdminLesson[];
+  page: AdminCoursePage;
 }

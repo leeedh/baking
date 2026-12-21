@@ -138,21 +138,22 @@
     "tabIntro": "클래스 소개",
     "tabCurriculum": "커리큘럼 ({count}개 차시)",
     "tabReviews": "수강 후기 ({count})",
-    "introHeading": "프리미엄 세션 소개",
-    "recipeHeading": "이 클래스에서 학습하는 레시피 구성",
-    "recipeItems": [
-      "완벽한 구색을 자랑하는 꼬끄의 결합 레시피",
-      "프랑스 천연 고메 버터 가공 헤이즐넛 농축법",
-      "피스타치오 프랄린의 당도와 침투율 분배식",
-      "제철 과일 당절임(콩피츄르) 추출 온도 매핑"
-    ],
-    "benefitHeading": "수강생에게 제공되는 다운로드 혜택",
-    "benefitItems": [
-      "[PDF] 셰프 소장 아티스트 전용 소수점 배합표",
-      "[PDF] 오븐 온도 편차 보정 보조 템플릿",
-      "대만/국내 번역 통합 정밀 스크립트 전문",
-      "영구 소장 평생 무제한 온라인 Q&A 액세스"
-    ],
+    "sectionNavLabel": "클래스 상세 바로가기",
+    "reviewsHeading": "수강 후기",
+    "sections": {
+      "galleryEyebrow": "완성품",
+      "galleryTitle": "이런 디저트를 완성합니다",
+      "skillsEyebrow": "핵심 기술",
+      "skillsTitle": "이 클래스에서 배우는 기술",
+      "audienceEyebrow": "추천 대상",
+      "audienceTitle": "이런 분께 추천해요",
+      "materialsEyebrow": "준비물",
+      "materialsTitle": "재료 · 도구",
+      "materialsRequired": "꼭 필요해요",
+      "materialsOptional": "있으면 좋아요",
+      "faqEyebrow": "FAQ",
+      "faqTitle": "자주 묻는 질문"
+    },
     "noticeHeading": "수강 전 확인사항",
     "noticeBody": "본 VOD 클래스는 일회성 라이브가 아닌 사전 제작된 고화질 녹화 본 스트리밍 서비스이며, 결제 즉시 평생 소장 자격이 주어집니다. 타 플랫폼 제품과 달리 기간 제약 없이 원하실 때 언제든 완주가 가능합니다. 해외에서 발행된 신용카드가 완전하게 호환됩니다.",
     "previewNotice": "💡 1차시 영상은 비회원도 결제 없이 볼 수 있는 무료 수강용 오리엔테이션입니다.",

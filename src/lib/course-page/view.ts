@@ -1,0 +1,118 @@
+import { pickLocale } from '@/lib/i18n-json';
+import type { CoursePage, I18nText, PageSection, Tone } from './schema';
+
+/**
+ * 저장 형식(다국어) → 화면 형식(현재 로케일 문자열).
+ *
+ * 공개 상세는 이 결과를 캐시에 넣는다 — 캐시에는 매핑을 거친 값만 넣는다는 DC-51 규약.
+ * 숨긴 섹션과 내용이 빈 섹션은 여기서 빠진다(렌더러는 받은 것을 그대로 그린다).
+ * hero·curriculum은 내용이 없어도 남는다 — 사이트가 채우는 자리 표시이기 때문이다.
+ */
+export type SectionView =
+  | { type: 'hero'; tone: Tone }
+  | { type: 'curriculum'; tone: Tone }
+  | {
+      type: 'gallery';
+      tone: Tone;
+      variant: 'single' | 'two' | 'scroll';
+      photos: Array<{ url: string; alt: string; caption: string }>;
+    }
+  | {
+      type: 'skills';
+      tone: Tone;
+      variant: 'left' | 'right' | 'list';
+      photoUrl: string | null;
+      items: Array<{ name: string; desc: string }>;
+    }
+  | { type: 'audience'; tone: Tone; variant: 'cards' | 'list'; items: string[] }
+  | {
+      type: 'materials';
+      tone: Tone;
+      variant: 'two' | 'list';
+      required: string[];
+      optional: string[];
+    }
+  | {
+      type: 'faq';
+      tone: Tone;
+      variant: 'accordion' | 'plain';
+      items: Array<{ q: string; a: string }>;
+    };
+
+const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim();
+
+/** 강사가 채운 내용이 있는가. 자동 섹션은 항상 true. */
+export function hasContent(section: PageSection): boolean {
+  switch (section.type) {
+    case 'hero':
+    case 'curriculum':
+      return true;
+    case 'gallery':
+      return section.photos.length > 0;
+    case 'skills':
+      return section.items.some((i) => i.name.ko.trim() !== '');
+    case 'audience':
+      return section.items.some((i) => i.ko.trim() !== '');
+    case 'materials':
+      return [...section.required, ...section.optional].some((i) => i.ko.trim() !== '');
+    case 'faq':
+      return section.items.some((i) => i.q.ko.trim() !== '' && i.a.ko.trim() !== '');
+  }
+}
+
+function toView(section: PageSection, locale: string): SectionView {
+  switch (section.type) {
+    case 'hero':
+    case 'curriculum':
+      return { type: section.type, tone: section.tone };
+    case 'gallery':
+      return {
+        type: 'gallery',
+        tone: section.tone,
+        variant: section.variant,
+        photos: section.photos.map((p) => ({
+          url: p.url,
+          alt: pick(p.alt, locale),
+          caption: pick(p.caption, locale),
+        })),
+      };
+    case 'skills':
+      return {
+        type: 'skills',
+        tone: section.tone,
+        variant: section.variant,
+        photoUrl: section.photoUrl,
+        items: section.items
+          .map((i) => ({ name: pick(i.name, locale), desc: pick(i.desc, locale) }))
+          .filter((i) => i.name !== ''),
+      };
+    case 'audience':
+      return {
+        type: 'audience',
+        tone: section.tone,
+        variant: section.variant,
+        items: section.items.map((i) => pick(i, locale)).filter(Boolean),
+      };
+    case 'materials':
+      return {
+        type: 'materials',
+        tone: section.tone,
+        variant: section.variant,
+        required: section.required.map((i) => pick(i, locale)).filter(Boolean),
+        optional: section.optional.map((i) => pick(i, locale)).filter(Boolean),
+      };
+    case 'faq':
+      return {
+        type: 'faq',
+        tone: section.tone,
+        variant: section.variant,
+        items: section.items
+          .map((i) => ({ q: pick(i.q, locale), a: pick(i.a, locale) }))
+          .filter((i) => i.q !== '' && i.a !== ''),
+      };
+  }
+}
+
+export function toSectionViews(page: CoursePage, locale: string): SectionView[] {
+  return page.sections.filter((s) => !s.hidden && hasContent(s)).map((s) => toView(s, locale));
+}

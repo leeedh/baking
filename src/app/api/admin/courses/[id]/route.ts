@@ -2,6 +2,7 @@ import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
+import { COURSE_IMAGE_BUCKET, ownedImageKey, pageImagePrefix } from '@/lib/storage/course-image';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
@@ -58,7 +59,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const parsed = BodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return problem(400, 'invalid-request', 'Invalid request body', '요청 형식이 올바르지 않습니다.');
+    return problem(
+      400,
+      'invalid-request',
+      'Invalid request body',
+      '요청 형식이 올바르지 않습니다.',
+    );
   }
   const b = parsed.data;
 
@@ -110,12 +116,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .select('id, status, price_krw, list_price_krw')
     .single();
   if (error || !course) {
-    return problem(
-      404,
-      'course-not-found',
-      'Course not found',
-      '클래스를 찾을 수 없습니다.',
-    );
+    return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
   }
 
   // DC-51 · 게시 상태·가격이 카탈로그 캐시의 정확성 그 자체다. 이 호출이 빠지면
@@ -194,20 +195,21 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (materialPaths.length > 0) {
     await admin.storage.from('course-materials').remove(materialPaths);
   }
-  const cover = ownedThumbnailKey(course.thumbnail_url);
-  if (cover) await admin.storage.from('course-images').remove([cover]);
+  const cover = ownedImageKey(course.thumbnail_url);
+  if (cover) await admin.storage.from(COURSE_IMAGE_BUCKET).remove([cover]);
+  // 상세페이지 섹션 사진은 초안에서 뺀 것도 버킷에 남아 있다 — 초안·공개본을 뒤지지 않고
+  // 접두어(pages/<courseId>/)째 모아 지운다.
+  const prefix = pageImagePrefix(id);
+  const { data: pagePhotos } = await admin.storage
+    .from(COURSE_IMAGE_BUCKET)
+    .list(prefix.slice(0, -1), { limit: 1000 });
+  if (pagePhotos && pagePhotos.length > 0) {
+    await admin.storage
+      .from(COURSE_IMAGE_BUCKET)
+      .remove(pagePhotos.map((f) => `${prefix}${f.name}`));
+  }
 
   revalidateTag(CATALOG_TAG);
 
   return new NextResponse(null, { status: 204 });
-}
-
-/** 커버가 우리 버킷의 객체면 그 키를 돌려준다(외부 URL은 건드리지 않는다). */
-function ownedThumbnailKey(url: string | null): string | null {
-  if (!url) return null;
-  const marker = '/storage/v1/object/public/course-images/';
-  const at = url.indexOf(marker);
-  if (at === -1) return null;
-  const key = url.slice(at + marker.length).split('?')[0];
-  return key ? decodeURIComponent(key) : null;
 }
