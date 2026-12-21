@@ -38,3 +38,4 @@ __pycache__/
 .cursor/
 .claude/skills/motion/
 .claude/agents/motion-reviewer.md
+.codex/agents/motion-reviewer.toml
