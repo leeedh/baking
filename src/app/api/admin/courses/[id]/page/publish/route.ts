@@ -45,11 +45,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const admin = createAdminClient();
-  const { data: draft } = await admin
+  const { data: draft, error: draftError } = await admin
     .from('course_page_drafts')
     .select('sections, updated_at')
     .eq('course_id', id)
     .maybeSingle();
+  // 조회 실패를 "초안 없음"(409)으로 답하면 이미 저장한 운영자에게 다시 쓰라고 안내하게 된다.
+  if (draftError) {
+    return problemWithCause(
+      500,
+      'page-publish-failed',
+      'Draft lookup failed',
+      '상세페이지 초안을 읽지 못해 게시하지 않았습니다. 잠시 후 다시 시도해 주세요.',
+      draftError,
+    );
+  }
   if (!draft) {
     return problem(
       409,
@@ -87,17 +97,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     );
   }
 
-  const { data: course, error } = await admin
-    .from('courses')
-    .update({
-      page_sections: page,
-      page_published_at: draft.updated_at,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .select('id, page_published_at')
-    .single();
-  if (error || !course) {
+  // 검사와 복사를 한 트랜잭션에서 — 클래스 행을 잠가 같은 클래스의 게시를 한 줄로 세운다.
+  // 위에서 검증한 초안과 함수가 복사하는 초안이 같다는 것은 같은 updated_at으로 보장된다
+  // (그 사이 저장이 끼면 stale). 저장 라우트가 Zod를 거친 값만 쓰므로 원본 jsonb를 복사해도 된다.
+  const { data, error } = await admin.rpc('publish_course_page', {
+    p_course_id: id,
+    p_expected: draft.updated_at,
+  });
+  if (error || !data) {
     return problemWithCause(
       500,
       'page-publish-failed',
@@ -106,9 +113,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       error,
     );
   }
+  const result = data as { ok: boolean; reason?: string; published_at?: string };
+  if (!result.ok) {
+    if (result.reason === 'not_found') {
+      return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
+    }
+    return problem(
+      409,
+      result.reason === 'missing' ? 'page-draft-missing' : 'page-draft-stale',
+      'Draft changed',
+      '다른 창에서 초안이 바뀌었습니다. 새로고침해 최신 초안을 확인한 뒤 게시해 주세요.',
+    );
+  }
 
-  // DC-51 · 공개 상세(getPublicCourseDetail)가 page_sections를 캐시에서 읽는다.
+  // DC-51 · 공개 상세(getPublicPageSections)가 page_sections를 캐시에서 읽는다.
   revalidateTag(CATALOG_TAG);
 
-  return NextResponse.json({ publishedAt: course.page_published_at });
+  return NextResponse.json({ publishedAt: result.published_at });
 }

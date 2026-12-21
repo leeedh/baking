@@ -111,16 +111,22 @@ export type Database = {
       course_page_drafts: {
         Row: {
           course_id: string
+          editor_seq: number
+          editor_session: string | null
           sections: Json
           updated_at: string
         }
         Insert: {
           course_id: string
+          editor_seq?: number
+          editor_session?: string | null
           sections: Json
           updated_at?: string
         }
         Update: {
           course_id?: string
+          editor_seq?: number
+          editor_session?: string | null
           sections?: Json
           updated_at?: string
         }
@@ -818,6 +824,20 @@ export type Database = {
     Functions: {
       claim_order_for_confirm: {
         Args: { p_amount_krw: number; p_order_id: string; p_user_id: string }
+        Returns: Json
+      }
+      publish_course_page: {
+        Args: { p_course_id: string; p_expected: string }
+        Returns: Json
+      }
+      save_course_page_draft: {
+        Args: {
+          p_course_id: string
+          p_expected: string | null
+          p_sections: Json
+          p_seq: number
+          p_session: string
+        }
         Returns: Json
       }
       close_unpaid_order: {

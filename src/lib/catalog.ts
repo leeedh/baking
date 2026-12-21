@@ -2,7 +2,7 @@ import 'server-only';
 
 import { CATALOG_TAG } from '@/lib/cache-tags';
 import { parseCoursePage } from '@/lib/course-page/schema';
-import { toSectionViews } from '@/lib/course-page/view';
+import { type SectionView, toSectionViews } from '@/lib/course-page/view';
 import { pickLocale } from '@/lib/i18n-json';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createPublicClient } from '@/lib/supabase/public';
@@ -254,10 +254,7 @@ function buildDetailChapters(lessons: DetailLessonRow[], locale: string): Detail
  * DC-51로 공개 부분(getPublicCourseDetail)과 세션 부분(canReview·myReview)을 갈랐다.
  * 페이지는 계속 동적 렌더지만 DB 왕복은 공개 부분만큼 사라진다.
  */
-type PublicCourseDetail = Pick<
-  CourseDetail,
-  'course' | 'courseId' | 'chapters' | 'reviews' | 'pageSections'
->;
+type PublicCourseDetail = Pick<CourseDetail, 'course' | 'courseId' | 'chapters' | 'reviews'>;
 
 /**
  * 상세 페이지의 **세션 무관** 부분 — 코스 요약 + 커리큘럼 + 후기. Data Cache 대상(DC-51).
@@ -282,7 +279,7 @@ const getPublicCourseDetail = unstable_cache(
     if (!courseId) return null;
 
     const admin = createAdminClient();
-    const [lessonsRes, reviewsRes, pageRes] = await Promise.all([
+    const [lessonsRes, reviewsRes] = await Promise.all([
       admin
         .from('lessons')
         .select(
@@ -298,13 +295,6 @@ const getPublicCourseDetail = unstable_cache(
         // 무한 증가 방지용 상한 — UI 페이지네이션이 아니라 응답 크기 백스톱이다(코드리뷰 M-13).
         // 평균 평점·후기 수는 course_catalog 뷰가 집계하므로 이 상한에 영향받지 않는다.
         .limit(50),
-      // 강사가 게시한 상세페이지. CATALOG_COLUMNS(목록과 공유)에 넣지 않고 상세에서만 따로
-      // 읽는다 — 긴 JSON이 목록 조회까지 무겁게 만들지 않도록. anon RLS가 게시된 클래스만 연다.
-      supabase
-        .from('courses')
-        .select('page_sections')
-        .eq('id', courseId)
-        .maybeSingle(),
     ]);
 
     const chapters = buildDetailChapters(
@@ -329,28 +319,52 @@ const getPublicCourseDetail = unstable_cache(
       content: r.content ?? '',
     }));
 
-    // 상세페이지는 부가 콘텐츠다 — 읽기에 실패하거나 형식이 어긋나도 상세 화면 전체를
-    // 깨뜨리지 않고 폴백(대표 요약 + 커리큘럼)으로 내려간다. 캐시에는 매핑한 결과만 넣는다.
-    if (pageRes.error) console.error('[catalog] 상세페이지 섹션 조회 실패', pageRes.error.message);
-    const page = pageRes.error ? null : parseCoursePage(pageRes.data?.page_sections);
-    const pageSections = page ? toSectionViews(page, locale) : null;
-
     return {
       course: toClassItem(row as CatalogRow, locale),
       courseId,
       chapters,
       reviews,
-      pageSections,
     };
   },
   ['course-detail-public'],
   { tags: [CATALOG_TAG], revalidate: CATALOG_REVALIDATE_SEC },
 );
 
+/**
+ * 강사가 게시한 상세페이지 섹션(공개본). CATALOG_COLUMNS(목록과 공유)에 넣지 않고 상세에서만
+ * 따로 읽는다 — 긴 JSON이 목록 조회까지 무겁게 만들지 않도록. anon RLS가 게시된 클래스만 연다.
+ *
+ * 조회 **실패는 던진다** — 던진 결과는 캐시에 저장되지 않는다. 실패를 null로 돌려주면 "게시본
+ * 없음"이 캐시에 얼어 DB가 복구돼도 새 쓰기가 없는 한 최대 CATALOG_REVALIDATE_SEC 동안 폴백만
+ * 나간다. 행이 없거나 형식이 어긋난 것은 정상 결과(null)라 캐시해도 된다. 매핑한 결과만 넣는다.
+ */
+const getPublicPageSections = unstable_cache(
+  async (courseId: string, locale: string): Promise<SectionView[] | null> => {
+    const supabase = createPublicClient();
+    const row = unwrap(
+      await supabase.from('courses').select('page_sections').eq('id', courseId).maybeSingle(),
+      '상세페이지 섹션',
+    );
+    const page = parseCoursePage(row?.page_sections);
+    return page ? toSectionViews(page, locale) : null;
+  },
+  ['course-page-public'],
+  { tags: [CATALOG_TAG], revalidate: CATALOG_REVALIDATE_SEC },
+);
+
 export async function getCourseDetail(slug: string, locale: string): Promise<CourseDetail | null> {
-  const publicPart = await getPublicCourseDetail(slug, locale);
-  if (!publicPart) return null;
-  const { courseId } = publicPart;
+  const basePart = await getPublicCourseDetail(slug, locale);
+  if (!basePart) return null;
+  const { courseId } = basePart;
+
+  // 상세페이지는 부가 콘텐츠다 — 읽기에 실패해도 화면 전체를 깨뜨리지 않고 폴백(대표 요약 +
+  // 커리큘럼)으로 내려간다. 이 폴백은 **캐시 밖**에서 고르므로 DB가 복구되면 다음 요청부터
+  // 게시본이 나간다(마이그레이션 적용 전에도 상세 화면이 열린다).
+  const pageSections = await getPublicPageSections(courseId, locale).catch((err: unknown) => {
+    console.error('[catalog] 상세페이지 섹션 조회 실패', err instanceof Error ? err.message : err);
+    return null;
+  });
+  const publicPart = { ...basePart, pageSections };
 
   // 여기부터는 요청마다 실제 세션으로 판정한다 — 캐시에 섞이면 다른 사용자에게 샌다.
   const user = await getUser();

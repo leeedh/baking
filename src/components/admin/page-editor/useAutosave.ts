@@ -8,39 +8,55 @@ export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
 const DEBOUNCE_MS = 1000;
 
-/**
- * 페이지를 떠나는 중에도 끝까지 전송되는 저장 요청. 성공하면 서버가 찍은 시각을,
- * 실패하면 null을 돌려준다. 본문이 64KB를 넘으면 브라우저가 거부하는데, 그때는
- * beforeunload 경고가 대비책이다.
- */
-async function sendKeepalive(courseId: string, body: string): Promise<string | null> {
+type SaveRequest = {
+  page: CoursePage;
+  expectedUpdatedAt: string | null;
+  session: string;
+  seq: number;
+};
+
+type SaveOutcome =
+  | { kind: 'ok'; updatedAt: string }
+  | { kind: 'stale'; message: string }
+  | { kind: 'error'; message: string };
+
+async function putDraft(
+  courseId: string,
+  req: SaveRequest,
+  keepalive: boolean,
+): Promise<SaveOutcome> {
   try {
     const res = await fetch(`/api/admin/courses/${courseId}/page`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body,
-      keepalive: true,
+      body: JSON.stringify(req),
+      keepalive,
     });
-    if (!res.ok) return null;
-    return ((await res.json()) as { updatedAt: string }).updatedAt;
+    if (res.ok) {
+      return { kind: 'ok', updatedAt: ((await res.json()) as { updatedAt: string }).updatedAt };
+    }
+    const message = await readError(res);
+    return res.status === 409 ? { kind: 'stale', message } : { kind: 'error', message };
   } catch {
-    return null;
+    return { kind: 'error', message: '초안을 저장하지 못했습니다. 네트워크 상태를 확인해 주세요.' };
   }
 }
 
 /**
  * 상세페이지 초안 자동저장.
  *
- * - 마지막 변경 후 1초 동안 손을 떼면 PUT한다. 요청은 한 줄로 세워 겹쳐 보내지 않는다
- *   (늦게 도착한 옛 요청이 새 내용을 덮는 일을 막는다). 응답이 온 뒤 화면이 그 본문과
- *   다르면 — 보내는 동안 고쳤거나 **원래대로 되돌렸어도** — 저장을 한 번 더 예약한다.
+ * - 마지막 변경 후 1초 동안 손을 떼면 PUT한다. 일반 저장은 한 줄로 세워 보낸다. 응답이 온
+ *   뒤 화면이 그 본문과 다르면 — 보내는 동안 고쳤거나 원래대로 되돌렸어도 — 저장을 한 번
+ *   더 예약한다.
+ * - 모든 요청에 **편집 세션 id와 순번(seq)**, 그리고 마지막으로 확인된 초안 시각
+ *   (`expectedUpdatedAt`)을 싣는다. 서버(`save_course_page_draft`)는 같은 세션이면 순번으로,
+ *   다른 세션(다른 탭)이면 시각으로 판정한다 — 오래된 탭은 최신 초안을 덮지 못하고 409를 받는다.
  * - `flush()`는 대기 중인 저장을 즉시 끝내고, 서버가 확인한 초안 시각(실패면 null)을
- *   돌려준다. 게시는 이 시각을 함께 보내 **다른 탭이 그 사이 저장한 초안을 게시하지 않는다**.
- * - 저장되지 않은 변경이 있으면 창을 닫을 때 브라우저 경고를 띄운다.
- * - 화면을 떠날 때(앱 내부 링크 이동 → 언마운트, 탭 닫기 → pagehide) 남은 변경을
- *   `keepalive` 요청으로 보낸다. 앱 내부 이동에는 beforeunload가 뜨지 않아서다. 이 요청도
- *   **성공 응답을 받은 뒤에만** 저장본으로 친다 — 뒤로가기 캐시로 편집기가 되살아났을 때
- *   실패한 내용을 저장된 것으로 오인하지 않게.
+ *   돌려준다. 게시는 이 시각을 함께 보내 다른 탭이 그 사이 저장한 초안을 게시하지 않는다.
+ * - 화면을 떠날 때(앱 내부 링크 이동 → 언마운트, 탭 닫기 → pagehide) 남은 변경을 **즉시**
+ *   `keepalive` 요청으로 보낸다 — 진행 중인 저장을 기다리면 문서가 사라져 출발하지 못할 수
+ *   있다. 순서는 서버가 seq로 정하므로 앞지르기는 안전하다. 이 요청도 성공 응답을 받은
+ *   뒤에만 저장본으로 친다(뒤로가기 캐시 복원 시 오인 방지).
  *
  * 저장은 courses가 아니라 course_page_drafts만 쓰므로 공개 화면은 흔들리지 않는다.
  */
@@ -51,9 +67,14 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
 
   const latest = useRef(page);
   latest.current = page;
-  // 서버가 확인해 준 마지막 본문과 그 시각. 응답을 받은 뒤에만 갱신한다.
+  // 이 탭의 편집 세션. 순번은 일반 저장과 keepalive가 공유한다.
+  const session = useRef<string | null>(null);
+  if (session.current === null) session.current = crypto.randomUUID();
+  const seq = useRef(0);
+  // 서버가 확인해 준 마지막 본문·시각·순번. 응답을 받은 뒤에만, 더 큰 순번일 때만 갱신한다.
   const savedJson = useRef(JSON.stringify(page));
   const ackUpdatedAt = useRef(initialUpdatedAt);
+  const ackSeq = useRef(0);
   // 서버에 초안 행이 있는가. 내용이 같아도 행이 없으면 저장해야 게시가 복사할 대상이 생긴다.
   const persisted = useRef(initialUpdatedAt !== null);
   // 떠나면서 보낸(응답 대기 중인) 본문 — pagehide 뒤 언마운트가 같은 본문을 또 보내지 않게.
@@ -61,38 +82,47 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<string | null>>(Promise.resolve(initialUpdatedAt));
 
-  const acknowledge = useCallback((body: string, updatedAt: string) => {
+  const nextRequest = useCallback((): { req: SaveRequest; body: string } => {
+    seq.current += 1;
+    const body = JSON.stringify(latest.current);
+    return {
+      body,
+      req: {
+        page: latest.current,
+        expectedUpdatedAt: ackUpdatedAt.current,
+        session: session.current as string,
+        seq: seq.current,
+      },
+    };
+  }, []);
+
+  /** 응답 반영 — 더 새 순번이 이미 확인됐으면(순서가 뒤바뀐 늦은 응답) 버린다. */
+  const acknowledge = useCallback((body: string, updatedAt: string, at: number): boolean => {
+    if (at <= ackSeq.current) return false;
+    ackSeq.current = at;
     savedJson.current = body;
     ackUpdatedAt.current = updatedAt;
     persisted.current = true;
     setDraftUpdatedAt(updatedAt);
+    return true;
   }, []);
 
   // 순환 참조(saveNow ↔ schedule)를 ref로 끊는다.
   const scheduleRef = useRef<() => void>(() => {});
 
   const saveNow = useCallback(async (): Promise<string | null> => {
-    const body = JSON.stringify(latest.current);
-    if (body === savedJson.current && persisted.current) {
+    if (JSON.stringify(latest.current) === savedJson.current && persisted.current) {
       setState('saved');
       return ackUpdatedAt.current;
     }
+    const { req, body } = nextRequest();
     setState('saving');
-    try {
-      const res = await fetch(`/api/admin/courses/${courseId}/page`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      });
-      if (!res.ok) {
-        setError(await readError(res));
-        setState('error');
-        return null;
-      }
-      const json = (await res.json()) as { updatedAt: string };
-      acknowledge(body, json.updatedAt);
+    const outcome = await putDraft(courseId, req, false);
+
+    if (outcome.kind === 'ok') {
+      acknowledge(body, outcome.updatedAt, req.seq);
       setError(null);
-      if (JSON.stringify(latest.current) === body) {
+      if (JSON.stringify(latest.current) === savedJson.current) {
         setState('saved');
       } else {
         // 보내는 동안 바뀌었다(되돌린 경우 포함 — 변경 감지 effect는 저장본과 같아 보여
@@ -100,13 +130,16 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
         setState('dirty');
         scheduleRef.current();
       }
-      return json.updatedAt;
-    } catch {
-      setError('초안을 저장하지 못했습니다. 네트워크 상태를 확인해 주세요.');
-      setState('error');
-      return null;
+      return ackUpdatedAt.current;
     }
-  }, [courseId, acknowledge]);
+    // 같은 탭의 더 새 저장(떠날 때 보낸 keepalive 등)이 이미 이겼다 — 충돌이 아니다.
+    if (outcome.kind === 'stale' && req.seq < ackSeq.current) {
+      return ackUpdatedAt.current;
+    }
+    setError(outcome.message);
+    setState('error');
+    return null;
+  }, [courseId, acknowledge, nextRequest]);
 
   const save = useCallback((): Promise<string | null> => {
     const next = queue.current.then(saveNow, saveNow);
@@ -130,29 +163,21 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
     schedule();
   }, [page, schedule]);
 
-  // 떠나는 순간 남은 변경을 보낸다 — 디바운스 대기 중이거나 저장 중에 또 바뀐 내용.
-  // 저장 중인 요청이 있으면 그 뒤에 보낸다(앱 내부 이동에서는 JS가 살아 있어 대기열이 이어진다).
+  // 떠나는 순간 남은 변경을 **바로** 보낸다(대기열을 기다리지 않는다 — 위 설명 참조).
   const flushOnLeave = useCallback(() => {
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
     }
-    const body = JSON.stringify(latest.current);
-    if (body === savedJson.current || body === leavingJson.current) return;
-    leavingJson.current = body;
-    const send = async () => {
-      // 앞선 저장이 이미 같은 본문을 저장했으면 다시 보내지 않는다.
-      if (body === savedJson.current) {
-        leavingJson.current = null;
-        return ackUpdatedAt.current;
-      }
-      const updatedAt = await sendKeepalive(courseId, body);
-      if (updatedAt) acknowledge(body, updatedAt);
+    const current = JSON.stringify(latest.current);
+    if (current === savedJson.current || current === leavingJson.current) return;
+    leavingJson.current = current;
+    const { req, body } = nextRequest();
+    void putDraft(courseId, req, true).then((outcome) => {
+      if (outcome.kind === 'ok') acknowledge(body, outcome.updatedAt, req.seq);
       if (leavingJson.current === body) leavingJson.current = null;
-      return updatedAt;
-    };
-    queue.current = queue.current.then(send, send);
-  }, [courseId, acknowledge]);
+    });
+  }, [courseId, acknowledge, nextRequest]);
 
   useEffect(() => {
     // 뒤로가기 캐시에서 되살아났는데 떠날 때 보낸 저장이 실패했다면 다시 저장한다.
