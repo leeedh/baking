@@ -62,7 +62,13 @@ export default function CourseEditor({
 
   const [menu, setMenu] = useState<EditorMenu>('info');
   const [page, setPage] = useState<CoursePage>(initialPage.draft);
-  const autosave = useAutosave(course.id, page, initialPage.draftUpdatedAt, setPage);
+  const autosave = useAutosave(
+    course.id,
+    page,
+    initialPage.draftUpdatedAt,
+    initialPage.draftSession,
+    setPage,
+  );
 
   const [boardError, setBoardError] = useState<string | null>(null);
   // 보드가 effect에서 부르므로 신원이 고정돼야 한다(매 렌더 새 함수면 effect가 매번 돈다).
@@ -112,11 +118,13 @@ export default function CourseEditor({
     const win = window.open('', '_blank');
     // 저장이 실패하면 미리보기는 옛 초안을 보여 준다 — 창을 닫고 편집기의 저장 오류를 보게 한다.
     // (팝업 차단 시 같은 탭으로 이동하는 것도 저장에 성공했을 때만이라 수정을 잃지 않는다.)
-    if (!(await autosave.flush())) {
+    const revision = await autosave.flush();
+    if (!revision) {
       win?.close();
       return;
     }
-    const url = `/${locale}/admin/courses/${course.id}/preview`;
+    // 확인한 버전을 실어 보낸다 — 그 사이 다른 탭이 저장했다면 미리보기가 충돌을 알린다.
+    const url = `/${locale}/admin/courses/${course.id}/preview?rev=${encodeURIComponent(revision)}`;
     if (win) win.location.href = url;
     else window.location.href = url;
   };

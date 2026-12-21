@@ -1,6 +1,12 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { defaultCoursePage } from './defaults';
-import { CoursePageSchema, LIMITS, pageImagesBelongTo, parseCoursePage } from './schema';
+import {
+  CoursePageSchema,
+  DraftRevisionSchema,
+  LIMITS,
+  pageImagesBelongTo,
+  parseCoursePage,
+} from './schema';
 
 const OWN = 'https://abc.supabase.co/storage/v1/object/public/course-images/pages/c1/x.jpg';
 
@@ -139,5 +145,18 @@ describe('pageImagesBelongTo', () => {
     const other = OWN.replace('/pages/c1/', '/pages/c2/');
     expect(pageImagesBelongTo(withPhotos(OWN, other), 'c1')).toBe(false);
     expect(pageImagesBelongTo(withPhotos(other, null), 'c1')).toBe(false);
+  });
+});
+
+describe('DraftRevisionSchema', () => {
+  it('DB가 돌려주는 형식(마이크로초·오프셋)과 Z 표기를 받는다', () => {
+    expect(DraftRevisionSchema.safeParse('2026-12-21T05:00:00.123456+00:00').success).toBe(true);
+    expect(DraftRevisionSchema.safeParse('2026-12-21T05:00:00Z').success).toBe(true);
+  });
+
+  it('시각이 아닌 값은 거부한다(DB까지 보내 500이 되지 않게)', () => {
+    for (const v of ['nope', '', '2026-12-21', '2026-12-21T05:00:00', "1'; drop table x;--"]) {
+      expect(DraftRevisionSchema.safeParse(v).success).toBe(false);
+    }
   });
 });

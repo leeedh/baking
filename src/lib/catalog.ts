@@ -402,7 +402,9 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
 export async function getCoursePreview(
   courseId: string,
   locale: string,
-): Promise<Omit<CourseDetail, 'canReview' | 'myReview'> | null> {
+): Promise<
+  (Omit<CourseDetail, 'canReview' | 'myReview'> & { draftUpdatedAt: string | null }) | null
+> {
   const admin = createAdminClient();
   const [courseRes, lessonsRes, draftRes] = await Promise.all([
     admin
@@ -419,7 +421,11 @@ export async function getCoursePreview(
       )
       .eq('course_id', courseId)
       .order('order_index', { ascending: true }),
-    admin.from('course_page_drafts').select('sections').eq('course_id', courseId).maybeSingle(),
+    admin
+      .from('course_page_drafts')
+      .select('sections, updated_at')
+      .eq('course_id', courseId)
+      .maybeSingle(),
   ]);
 
   // 조회 실패를 "초안 없음"·"빈 커리큘럼"으로 삼키면 운영자가 낡거나 빠진 내용을
@@ -447,5 +453,7 @@ export async function getCoursePreview(
     chapters: buildDetailChapters(lessons, locale),
     reviews: [],
     pageSections: page ? toSectionViews(page, locale) : null,
+    // 미리보기가 편집기가 확인한 버전과 같은 초안인지 대조하는 데 쓴다.
+    draftUpdatedAt: draftRow?.updated_at ?? null,
   };
 }

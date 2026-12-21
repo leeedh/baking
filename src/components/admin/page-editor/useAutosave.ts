@@ -24,9 +24,9 @@ function readBackup(courseId: string): string | null {
   }
 }
 
-function writeBackup(courseId: string, body: string, base: string | null): void {
+function writeBackup(courseId: string, body: string, base: string | null, session: string): void {
   try {
-    window.localStorage.setItem(draftBackupKey(courseId), JSON.stringify({ body, base }));
+    window.localStorage.setItem(draftBackupKey(courseId), JSON.stringify({ body, base, session }));
   } catch {
     // 저장 공간이 없거나 막혀 있다 — keepalive가 유일한 경로로 남는다.
   }
@@ -102,6 +102,7 @@ export function useAutosave(
   courseId: string,
   page: CoursePage,
   initialUpdatedAt: string | null,
+  initialSession: string | null,
   onRestore: (page: CoursePage) => void,
 ) {
   const toast = useToast();
@@ -228,7 +229,7 @@ export function useAutosave(
     const settled = current === savedJson.current && inflightJson.current === null;
     if (settled || current === leavingJson.current) return;
     // keepalive가 실패해도(64KiB 초과·네트워크) 다음에 열 때 복구할 수 있게 먼저 백업한다.
-    writeBackup(courseId, current, ackUpdatedAt.current);
+    writeBackup(courseId, current, ackUpdatedAt.current, session.current as string);
     const { req, body } = nextRequest();
     // 한도를 넘으면 보내지 않는다 — 백업이 다음 방문에 복구한다.
     if (new TextEncoder().encode(JSON.stringify(req)).length > KEEPALIVE_MAX_BYTES) return;
@@ -240,11 +241,15 @@ export function useAutosave(
   }, [courseId, acknowledge, nextRequest]);
 
   // 열 때 한 번 — 지난번에 저장하지 못하고 떠난 변경이 브라우저에 남아 있으면 복구한다.
-  // 처음 열 때의 서버 초안(initialUpdatedAt·savedJson 초기값)을 기준으로 한 번만 판정한다.
+  // 처음 열 때의 서버 초안(initialUpdatedAt·initialSession·savedJson 초기값)을 기준으로 한 번만 판정한다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회 판정
   useEffect(() => {
     const backup = parseDraftBackup(readBackup(courseId));
-    const decision = decideDraftRestore(backup, initialUpdatedAt, savedJson.current);
+    const decision = decideDraftRestore(backup, {
+      updatedAt: initialUpdatedAt,
+      session: initialSession,
+      json: savedJson.current,
+    });
     if (decision === 'none') return;
     if (decision === 'restore' && backup) {
       let restored: CoursePage | null = null;

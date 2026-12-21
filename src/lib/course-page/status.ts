@@ -43,3 +43,16 @@ export function sameRevision(a: string | null, b: string | null): boolean {
   const y = toMicros(b);
   return x !== null && x === y;
 }
+
+/**
+ * 미리보기가 편집기가 확인한 버전(`rev`)의 초안을 보여 주는가. `rev`가 없으면(주소를 직접
+ * 연 경우) 최신 초안을 보여 주면 되므로 true. 있으면 마이크로초까지 같아야 한다 — 그 사이
+ * 다른 탭이 저장했다면 편집기 화면과 다른 내용을 "내 작성본"으로 보여 주게 된다.
+ */
+export function previewMatches(
+  rev: string | null | undefined,
+  draftUpdatedAt: string | null,
+): boolean {
+  if (!rev) return true;
+  return sameRevision(rev, draftUpdatedAt);
+}

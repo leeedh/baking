@@ -12,6 +12,13 @@ import { z } from 'zod';
  * 섹션을 그리지 않고, 편집기는 공개 전 확인 목록으로 알린다(lib/course-editor/blockers).
  */
 
+/**
+ * 초안 버전(= course_page_drafts.updated_at) 문자열의 형식 검사. 라우트 경계에서 걸러
+ * 잘못된 값이 DB의 timestamptz 캐스트에서 500이 되지 않게 한다. 값은 **변형하지 않고**
+ * 그대로 DB 함수에 넘긴다(오프셋·마이크로초 보존 — 비교는 DB가 한다).
+ */
+export const DraftRevisionSchema = z.iso.datetime({ offset: true });
+
 export const SECTION_TYPES = [
   'hero',
   'gallery',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageStatus, sameRevision, toMicros } from './status';
+import { pageStatus, previewMatches, sameRevision, toMicros } from './status';
 
 describe('상세페이지 게시 상태', () => {
   it('게시한 적이 없으면 none', () => {
@@ -52,5 +52,18 @@ describe('마이크로초 정밀도', () => {
     expect(sameRevision('2026-12-21T05:00:00.1+00:00', '2026-12-21T05:00:00.100000Z')).toBe(true);
     expect(toMicros('2026-12-21T05:00:00Z')).toBe(Date.parse('2026-12-21T05:00:00Z') * 1000);
     expect(toMicros('nope')).toBeNull();
+  });
+});
+
+describe('previewMatches', () => {
+  const T = '2026-12-21T05:00:00.123456+00:00';
+  it('버전 없이 연 주소는 최신 초안을 보여 준다', () => {
+    expect(previewMatches(undefined, T)).toBe(true);
+    expect(previewMatches(null, null)).toBe(true);
+  });
+  it('편집기가 확인한 버전과 같을 때만 보여 준다', () => {
+    expect(previewMatches(T, '2026-12-21T05:00:00.123456Z')).toBe(true);
+    expect(previewMatches(T, '2026-12-21T05:00:00.123457+00:00')).toBe(false);
+    expect(previewMatches(T, null)).toBe(false);
   });
 });

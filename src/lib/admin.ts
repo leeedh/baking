@@ -243,7 +243,7 @@ async function getCoursePageRows(
   const [draftRes, publishedRes] = await Promise.all([
     admin
       .from('course_page_drafts')
-      .select('sections, updated_at')
+      .select('sections, updated_at, editor_session')
       .eq('course_id', courseId)
       .maybeSingle(),
     admin
@@ -265,6 +265,7 @@ async function getCoursePageRows(
     // 형식이 깨진 초안이라도 행이 있으면 그 시각을 버전으로 넘긴다 — null로 넘기면 저장
     // 함수가 "초안을 못 본 탭"으로 판정해 409만 계속 낸다(덮어써서 고칠 길이 막힌다).
     draftUpdatedAt: draftRow?.updated_at ?? null,
+    draftSession: draftRow?.editor_session ?? null,
     publishedAt: publishedRow?.page_published_at ?? null,
   };
 }

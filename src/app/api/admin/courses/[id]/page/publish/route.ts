@@ -2,7 +2,7 @@ import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
-import { pageImagesBelongTo, parseCoursePage } from '@/lib/course-page/schema';
+import { DraftRevisionSchema, pageImagesBelongTo, parseCoursePage } from '@/lib/course-page/schema';
 import { sameRevision } from '@/lib/course-page/status';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
@@ -20,7 +20,7 @@ import { z } from 'zod';
  * 게시 시각에는 지금이 아니라 **복사한 초안의 updated_at**을 기록한다. 그래야 읽은 뒤
  * 끼어든 자동저장이 있어도 그 초안이 더 새것으로 남아 "게시 안 된 수정 있음"이 뜬다.
  */
-const PublishBody = z.object({ expectedUpdatedAt: z.string().min(1).max(64) });
+const PublishBody = z.object({ expectedUpdatedAt: DraftRevisionSchema });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const crossOrigin = assertSameOrigin(request);

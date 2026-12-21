@@ -7,14 +7,26 @@ import { sameRevision } from './status';
  * keepalive 본문을 64KB로 제한해 큰 초안(한글이 많은 2개 국어 초안 등)은 전송 자체가
  * 실패할 수 있다. 그래서 떠날 때 백업을 남기고, 다음에 편집기를 열 때 복구한다.
  *
- * 복구는 **백업의 기준 초안이 지금 서버 초안과 같을 때만** 한다 — 그 사이 다른 창이 저장한
- * 초안을 오래된 백업으로 덮지 않기 위해서다(서버의 저장 함수가 막는 것과 같은 규칙).
+ * 복구는 **백업의 기준 초안이 지금 서버 초안과 같거나, 서버 초안을 마지막으로 쓴 것이 백업을
+ * 남긴 바로 그 탭일 때만** 한다. 후자는 떠날 때 진행 중이던 같은 탭의 저장(B)이 나중에 커밋된
+ * 경우다 — 백업(C)은 B 이후의 수정이므로 복구해야 맞다. 그 뒤 다른 창이 저장했다면 서버의
+ * 편집 세션이 그 창으로 바뀌어 여전히 거부된다(서버의 저장 함수가 막는 것과 같은 규칙).
  */
 export type DraftBackup = {
   /** 저장되지 않은 페이지 JSON. */
   body: string;
   /** 이 수정이 출발한 서버 초안 시각(아직 초안이 없었으면 null). */
   base: string | null;
+  /** 백업을 남긴 탭의 편집 세션. 서버 초안을 마지막으로 쓴 것이 이 탭이면 충돌이 아니다. */
+  session: string;
+};
+
+/** 편집기를 열 때 읽은 서버 초안. */
+export type ServerDraft = {
+  updatedAt: string | null;
+  /** 초안을 마지막으로 쓴 편집 세션(없으면 null). */
+  session: string | null;
+  json: string;
 };
 
 export type RestoreDecision = 'none' | 'restore' | 'discard-same' | 'discard-stale';
@@ -30,7 +42,9 @@ export function parseDraftBackup(raw: string | null): DraftBackup | null {
     const v = JSON.parse(raw) as Partial<DraftBackup>;
     if (typeof v.body !== 'string') return null;
     if (v.base !== null && typeof v.base !== 'string') return null;
-    return { body: v.body, base: v.base };
+    // 세션이 없는 옛 형식 백업은 판정 근거가 부족하다 — 버린다.
+    if (typeof v.session !== 'string' || v.session === '') return null;
+    return { body: v.body, base: v.base, session: v.session };
   } catch {
     return null;
   }
@@ -44,12 +58,12 @@ export function parseDraftBackup(raw: string | null): DraftBackup | null {
  */
 export function decideDraftRestore(
   backup: DraftBackup | null,
-  serverUpdatedAt: string | null,
-  serverJson: string,
+  server: ServerDraft,
 ): RestoreDecision {
   if (!backup) return 'none';
-  if (backup.body === serverJson) return 'discard-same';
+  if (backup.body === server.json) return 'discard-same';
   const sameBase =
-    backup.base === null ? serverUpdatedAt === null : sameRevision(backup.base, serverUpdatedAt);
-  return sameBase ? 'restore' : 'discard-stale';
+    backup.base === null ? server.updatedAt === null : sameRevision(backup.base, server.updatedAt);
+  const writtenBySameTab = server.session !== null && server.session === backup.session;
+  return sameBase || writtenBySameTab ? 'restore' : 'discard-stale';
 }

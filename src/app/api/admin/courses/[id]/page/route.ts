@@ -1,7 +1,11 @@
 import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
-import { CoursePageSchema, pageImagesBelongTo } from '@/lib/course-page/schema';
+import {
+  CoursePageSchema,
+  DraftRevisionSchema,
+  pageImagesBelongTo,
+} from '@/lib/course-page/schema';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -21,7 +25,7 @@ import { z } from 'zod';
  */
 const SaveBody = z.object({
   page: CoursePageSchema,
-  expectedUpdatedAt: z.string().min(1).max(64).nullable(),
+  expectedUpdatedAt: DraftRevisionSchema.nullable(),
   session: z.guid(),
   seq: z.number().int().positive(),
 });

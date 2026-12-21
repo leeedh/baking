@@ -217,6 +217,8 @@ export interface AdminCoursePage {
   draft: CoursePage;
   /** 초안 저장 시각(없으면 아직 저장한 초안이 없다). */
   draftUpdatedAt: string | null;
+  /** 초안을 마지막으로 쓴 편집 세션(탭). 브라우저 백업 복구 판정에 쓴다. */
+  draftSession: string | null;
   /** 마지막 게시 시각(없으면 한 번도 게시하지 않았다). */
   publishedAt: string | null;
 }
