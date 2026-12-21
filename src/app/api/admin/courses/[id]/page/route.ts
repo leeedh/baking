@@ -68,7 +68,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const { data, error } = await admin.rpc('save_course_page_draft', {
     p_course_id: id,
     p_sections: page,
-    p_expected: expectedUpdatedAt,
+    // 생성 타입은 인자의 null 허용을 표현하지 못한다 — 함수는 null(초안을 아직 못 본 탭)을 받는다.
+    p_expected: expectedUpdatedAt as string,
     p_session: session,
     p_seq: seq,
   });

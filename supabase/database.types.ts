@@ -833,7 +833,7 @@ export type Database = {
       save_course_page_draft: {
         Args: {
           p_course_id: string
-          p_expected: string | null
+          p_expected: string
           p_sections: Json
           p_seq: number
           p_session: string
