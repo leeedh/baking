@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageStatus, sameRevision } from './status';
+import { pageStatus, sameRevision, toMicros } from './status';
 
 describe('상세페이지 게시 상태', () => {
   it('게시한 적이 없으면 none', () => {
@@ -35,5 +35,22 @@ describe('sameRevision', () => {
     expect(sameRevision(null, '2026-12-21T05:00:00Z')).toBe(false);
     expect(sameRevision('2026-12-21T05:00:00Z', '')).toBe(false);
     expect(sameRevision('nope', 'nope')).toBe(false);
+  });
+});
+
+describe('마이크로초 정밀도', () => {
+  it('같은 밀리초 안에서 마이크로초만 달라도 다른 버전이다', () => {
+    expect(
+      sameRevision('2026-12-21T05:00:00.123456+00:00', '2026-12-21T05:00:00.123457+00:00'),
+    ).toBe(false);
+    expect(pageStatus('2026-12-21T05:00:00.123457+00:00', '2026-12-21T05:00:00.123456+00:00')).toBe(
+      'pending',
+    );
+  });
+
+  it('자릿수·표기가 달라도 같은 시각이면 같다', () => {
+    expect(sameRevision('2026-12-21T05:00:00.1+00:00', '2026-12-21T05:00:00.100000Z')).toBe(true);
+    expect(toMicros('2026-12-21T05:00:00Z')).toBe(Date.parse('2026-12-21T05:00:00Z') * 1000);
+    expect(toMicros('nope')).toBeNull();
   });
 });

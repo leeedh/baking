@@ -98,11 +98,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   // 검사와 복사를 한 트랜잭션에서 — 클래스 행을 잠가 같은 클래스의 게시를 한 줄로 세운다.
-  // 위에서 검증한 초안과 함수가 복사하는 초안이 같다는 것은 같은 updated_at으로 보장된다
-  // (그 사이 저장이 끼면 stale). 저장 라우트가 Zod를 거친 값만 쓰므로 원본 jsonb를 복사해도 된다.
+  // 함수에는 **편집기가 보낸 버전 문자열을 그대로** 넘겨 DB가 timestamptz(마이크로초)로 비교하게
+  // 한다. 위의 sameRevision도 마이크로초로 보지만, 최종 판정을 DB에 두면 편집기가 확인한 초안,
+  // 여기서 검증한 초안, 함수가 복사하는 초안이 모두 같은 버전임이 보장된다(그 사이 저장이 끼면
+  // stale). 저장 라우트가 Zod를 거친 값만 쓰므로 원본 jsonb를 복사해도 된다.
   const { data, error } = await admin.rpc('publish_course_page', {
     p_course_id: id,
-    p_expected: draft.updated_at,
+    p_expected: body.data.expectedUpdatedAt,
   });
   if (error || !data) {
     return problemWithCause(

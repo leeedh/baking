@@ -1,12 +1,44 @@
 'use client';
 
+import { useToast } from '@/components/ui/Toast';
 import { readError } from '@/lib/api/read-error';
-import type { CoursePage } from '@/lib/course-page/schema';
+import {
+  decideDraftRestore,
+  draftBackupKey,
+  parseDraftBackup,
+} from '@/lib/course-page/draft-backup';
+import { type CoursePage, parseCoursePage } from '@/lib/course-page/schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
 const DEBOUNCE_MS = 1000;
+/** 브라우저의 keepalive 본문 한도(64KiB)보다 여유 있게. 넘으면 보내 봐야 실패한다. */
+const KEEPALIVE_MAX_BYTES = 60 * 1024;
+
+function readBackup(courseId: string): string | null {
+  try {
+    return window.localStorage.getItem(draftBackupKey(courseId));
+  } catch {
+    return null;
+  }
+}
+
+function writeBackup(courseId: string, body: string, base: string | null): void {
+  try {
+    window.localStorage.setItem(draftBackupKey(courseId), JSON.stringify({ body, base }));
+  } catch {
+    // 저장 공간이 없거나 막혀 있다 — keepalive가 유일한 경로로 남는다.
+  }
+}
+
+function clearBackup(courseId: string): void {
+  try {
+    window.localStorage.removeItem(draftBackupKey(courseId));
+  } catch {
+    // 위와 같음.
+  }
+}
 
 type SaveRequest = {
   page: CoursePage;
@@ -57,10 +89,22 @@ async function putDraft(
  *   `keepalive` 요청으로 보낸다 — 진행 중인 저장을 기다리면 문서가 사라져 출발하지 못할 수
  *   있다. 순서는 서버가 seq로 정하므로 앞지르기는 안전하다. 이 요청도 성공 응답을 받은
  *   뒤에만 저장본으로 친다(뒤로가기 캐시 복원 시 오인 방지).
+ * - 화면이 확인된 저장본과 같아도 **다른 본문의 저장이 진행 중이면** 떠날 때 다시 보낸다 —
+ *   되돌린 직후 닫으면 진행 중이던 저장이 나중에 커밋돼 되돌림이 사라지기 때문이다(더 큰
+ *   순번이라 서버에서 이긴다).
+ * - keepalive는 본문 64KiB 한도가 있어 큰 초안은 보낼 수 없다. 그래서 떠날 때 저장되지 않은
+ *   변경을 **브라우저(localStorage)에 백업**하고, 다음에 열 때 같은 초안에서 출발했으면 복구한다
+ *   (`lib/course-page/draft-backup.ts`). 화면 전체가 서버에 확인되면 백업을 지운다.
  *
  * 저장은 courses가 아니라 course_page_drafts만 쓰므로 공개 화면은 흔들리지 않는다.
  */
-export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt: string | null) {
+export function useAutosave(
+  courseId: string,
+  page: CoursePage,
+  initialUpdatedAt: string | null,
+  onRestore: (page: CoursePage) => void,
+) {
+  const toast = useToast();
   const [state, setState] = useState<SaveState>('saved');
   const [error, setError] = useState<string | null>(null);
   const [draftUpdatedAt, setDraftUpdatedAt] = useState(initialUpdatedAt);
@@ -79,6 +123,10 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
   const persisted = useRef(initialUpdatedAt !== null);
   // 떠나면서 보낸(응답 대기 중인) 본문 — pagehide 뒤 언마운트가 같은 본문을 또 보내지 않게.
   const leavingJson = useRef<string | null>(null);
+  // 진행 중인 일반 저장의 본문. 확인된 저장본과 다른 내용이 아직 서버로 가는 중일 수 있다.
+  const inflightJson = useRef<string | null>(null);
+  const restoreRef = useRef(onRestore);
+  restoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<string | null>>(Promise.resolve(initialUpdatedAt));
 
@@ -97,15 +145,20 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
   }, []);
 
   /** 응답 반영 — 더 새 순번이 이미 확인됐으면(순서가 뒤바뀐 늦은 응답) 버린다. */
-  const acknowledge = useCallback((body: string, updatedAt: string, at: number): boolean => {
-    if (at <= ackSeq.current) return false;
-    ackSeq.current = at;
-    savedJson.current = body;
-    ackUpdatedAt.current = updatedAt;
-    persisted.current = true;
-    setDraftUpdatedAt(updatedAt);
-    return true;
-  }, []);
+  const acknowledge = useCallback(
+    (body: string, updatedAt: string, at: number): boolean => {
+      if (at <= ackSeq.current) return false;
+      ackSeq.current = at;
+      savedJson.current = body;
+      ackUpdatedAt.current = updatedAt;
+      persisted.current = true;
+      setDraftUpdatedAt(updatedAt);
+      // 화면 전체가 서버에 확인됐다 — 브라우저 백업은 더 필요 없다.
+      if (JSON.stringify(latest.current) === body) clearBackup(courseId);
+      return true;
+    },
+    [courseId],
+  );
 
   // 순환 참조(saveNow ↔ schedule)를 ref로 끊는다.
   const scheduleRef = useRef<() => void>(() => {});
@@ -117,7 +170,9 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
     }
     const { req, body } = nextRequest();
     setState('saving');
+    inflightJson.current = body;
     const outcome = await putDraft(courseId, req, false);
+    if (inflightJson.current === body) inflightJson.current = null;
 
     if (outcome.kind === 'ok') {
       acknowledge(body, outcome.updatedAt, req.seq);
@@ -170,14 +225,50 @@ export function useAutosave(courseId: string, page: CoursePage, initialUpdatedAt
       timer.current = null;
     }
     const current = JSON.stringify(latest.current);
-    if (current === savedJson.current || current === leavingJson.current) return;
-    leavingJson.current = current;
+    const settled = current === savedJson.current && inflightJson.current === null;
+    if (settled || current === leavingJson.current) return;
+    // keepalive가 실패해도(64KiB 초과·네트워크) 다음에 열 때 복구할 수 있게 먼저 백업한다.
+    writeBackup(courseId, current, ackUpdatedAt.current);
     const { req, body } = nextRequest();
+    // 한도를 넘으면 보내지 않는다 — 백업이 다음 방문에 복구한다.
+    if (new TextEncoder().encode(JSON.stringify(req)).length > KEEPALIVE_MAX_BYTES) return;
+    leavingJson.current = current;
     void putDraft(courseId, req, true).then((outcome) => {
       if (outcome.kind === 'ok') acknowledge(body, outcome.updatedAt, req.seq);
       if (leavingJson.current === body) leavingJson.current = null;
     });
   }, [courseId, acknowledge, nextRequest]);
+
+  // 열 때 한 번 — 지난번에 저장하지 못하고 떠난 변경이 브라우저에 남아 있으면 복구한다.
+  // 처음 열 때의 서버 초안(initialUpdatedAt·savedJson 초기값)을 기준으로 한 번만 판정한다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회 판정
+  useEffect(() => {
+    const backup = parseDraftBackup(readBackup(courseId));
+    const decision = decideDraftRestore(backup, initialUpdatedAt, savedJson.current);
+    if (decision === 'none') return;
+    if (decision === 'restore' && backup) {
+      let restored: CoursePage | null = null;
+      try {
+        restored = parseCoursePage(JSON.parse(backup.body));
+      } catch {
+        restored = null;
+      }
+      if (restored) {
+        // 화면에 올리면 변경 감지가 자동저장을 건다. 백업은 그 저장이 확인될 때 지운다.
+        restoreRef.current(restored);
+        toast({ tone: 'info', message: '저장되지 않았던 상세페이지 수정을 복구했습니다.' });
+        return;
+      }
+    }
+    clearBackup(courseId);
+    if (decision === 'discard-stale') {
+      toast({
+        tone: 'error',
+        message:
+          '저장되지 않은 수정이 있었지만, 그 사이 다른 창에서 초안이 저장돼 복구하지 않았습니다.',
+      });
+    }
+  }, [courseId]);
 
   useEffect(() => {
     // 뒤로가기 캐시에서 되살아났는데 떠날 때 보낸 저장이 실패했다면 다시 저장한다.

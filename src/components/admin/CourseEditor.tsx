@@ -62,7 +62,7 @@ export default function CourseEditor({
 
   const [menu, setMenu] = useState<EditorMenu>('info');
   const [page, setPage] = useState<CoursePage>(initialPage.draft);
-  const autosave = useAutosave(course.id, page, initialPage.draftUpdatedAt);
+  const autosave = useAutosave(course.id, page, initialPage.draftUpdatedAt, setPage);
 
   const [boardError, setBoardError] = useState<string | null>(null);
   // 보드가 effect에서 부르므로 신원이 고정돼야 한다(매 렌더 새 함수면 effect가 매번 돈다).

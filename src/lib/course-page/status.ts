@@ -10,23 +10,36 @@
  */
 export type PageStatus = 'none' | 'pending' | 'synced';
 
+/**
+ * ISO 시각을 **마이크로초** 정수로. Postgres timestamptz는 마이크로초까지 담는데 `Date.parse`는
+ * 밀리초에서 잘라 버려, 1ms 안에 저장된 두 초안을 같은 버전으로 오인한다. 소수점 이하는
+ * 직접 읽는다. 읽을 수 없으면 null. (ms×1000은 2^53 아래라 Number로 충분하다.)
+ */
+export function toMicros(iso: string): number | null {
+  const m = /\.(\d+)/.exec(iso);
+  const ms = Date.parse(m ? iso.replace(m[0], '') : iso);
+  if (Number.isNaN(ms)) return null;
+  const frac = m ? Number(m[1].padEnd(6, '0').slice(0, 6)) : 0;
+  return ms * 1000 + frac;
+}
+
 export function pageStatus(draftUpdatedAt: string | null, publishedAt: string | null): PageStatus {
   if (!publishedAt) return 'none';
   if (!draftUpdatedAt) return 'synced';
-  const draft = Date.parse(draftUpdatedAt);
-  const published = Date.parse(publishedAt);
-  if (Number.isNaN(draft) || Number.isNaN(published)) return 'pending';
+  const draft = toMicros(draftUpdatedAt);
+  const published = toMicros(publishedAt);
+  if (draft === null || published === null) return 'pending';
   return draft > published ? 'pending' : 'synced';
 }
 
 /**
- * 두 초안 시각이 같은 버전을 가리키는가. 게시 라우트가 "편집기가 저장한 초안"과
- * "지금 서버의 초안"을 비교한다 — 다른 탭이 그 사이 저장했다면 다르다.
+ * 두 초안 시각이 같은 버전을 가리키는가 — 마이크로초까지 비교한다.
  * 문자열 표기가 달라도(`+00:00` vs `Z`, 소수점 자릿수) 같은 시각이면 같다.
+ * (게시의 최종 판정은 DB 함수가 timestamptz로 직접 한다. 이 함수는 화면·사전 점검용.)
  */
 export function sameRevision(a: string | null, b: string | null): boolean {
   if (!a || !b) return false;
-  const x = Date.parse(a);
-  const y = Date.parse(b);
-  return !Number.isNaN(x) && !Number.isNaN(y) && x === y;
+  const x = toMicros(a);
+  const y = toMicros(b);
+  return x !== null && x === y;
 }
