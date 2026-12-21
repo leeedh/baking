@@ -89,12 +89,19 @@ export default function CourseEditor({
 
   const publishPage = async () => {
     // 게시는 서버의 초안을 복사한다 — 화면에만 있는 변경을 먼저 저장해야 함께 게시된다.
-    if (!(await autosave.flush())) {
+    // 저장이 확인한 초안 시각을 함께 보낸다 — 다른 탭이 그 사이 저장했으면 서버가 거부한다.
+    const revision = await autosave.flush();
+    if (!revision) {
       setError('초안을 저장하지 못해 게시하지 않았습니다. 저장 오류를 확인해 주세요.');
       return;
     }
     await runMutation(
-      () => fetch(`/api/admin/courses/${course.id}/page/publish`, { method: 'POST' }),
+      () =>
+        fetch(`/api/admin/courses/${course.id}/page/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expectedUpdatedAt: revision }),
+        }),
       { successMessage: '상세페이지를 게시했습니다.' },
     );
   };

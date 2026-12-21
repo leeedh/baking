@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageStatus } from './status';
+import { pageStatus, sameRevision } from './status';
 
 describe('상세페이지 게시 상태', () => {
   it('게시한 적이 없으면 none', () => {
@@ -19,5 +19,21 @@ describe('상세페이지 게시 상태', () => {
 
   it('시각을 읽을 수 없으면 게시를 권하는 쪽(pending)으로 기운다', () => {
     expect(pageStatus('not-a-date', '2026-12-21T02:00:00Z')).toBe('pending');
+  });
+});
+
+describe('sameRevision', () => {
+  it('같은 시각이면 표기가 달라도 같은 버전이다', () => {
+    expect(sameRevision('2026-12-21T05:00:00.123+00:00', '2026-12-21T05:00:00.123Z')).toBe(true);
+  });
+
+  it('시각이 다르면(다른 탭이 저장) 다른 버전이다', () => {
+    expect(sameRevision('2026-12-21T05:00:00.123Z', '2026-12-21T05:00:00.124Z')).toBe(false);
+  });
+
+  it('비었거나 읽을 수 없으면 같다고 보지 않는다', () => {
+    expect(sameRevision(null, '2026-12-21T05:00:00Z')).toBe(false);
+    expect(sameRevision('2026-12-21T05:00:00Z', '')).toBe(false);
+    expect(sameRevision('nope', 'nope')).toBe(false);
   });
 });

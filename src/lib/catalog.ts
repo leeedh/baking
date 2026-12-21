@@ -408,12 +408,15 @@ export async function getCoursePreview(
     admin.from('course_page_drafts').select('sections').eq('course_id', courseId).maybeSingle(),
   ]);
 
-  const course = courseRes.data;
+  // 조회 실패를 "초안 없음"·"빈 커리큘럼"으로 삼키면 운영자가 낡거나 빠진 내용을
+  // 게시 직전 확인본으로 믿게 된다 — 실패는 던진다(편집기 로드와 같은 규칙).
+  const course = unwrap(courseRes, '미리보기 클래스');
   if (!course) return null;
-  const lessons = (lessonsRes.data ?? []) as DetailLessonRow[];
+  const lessons = (unwrap(lessonsRes, '미리보기 차시') ?? []) as DetailLessonRow[];
+  const draftRow = unwrap(draftRes, '미리보기 초안');
 
   // 초안 → 공개본 순. 둘 다 없으면 게시 전 공개 화면과 같은 폴백(null)이다.
-  const page = parseCoursePage(draftRes.data?.sections) ?? parseCoursePage(course.page_sections);
+  const page = parseCoursePage(draftRow?.sections) ?? parseCoursePage(course.page_sections);
 
   const row: CatalogRow = {
     ...course,

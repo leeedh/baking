@@ -18,3 +18,15 @@ export function pageStatus(draftUpdatedAt: string | null, publishedAt: string | 
   if (Number.isNaN(draft) || Number.isNaN(published)) return 'pending';
   return draft > published ? 'pending' : 'synced';
 }
+
+/**
+ * 두 초안 시각이 같은 버전을 가리키는가. 게시 라우트가 "편집기가 저장한 초안"과
+ * "지금 서버의 초안"을 비교한다 — 다른 탭이 그 사이 저장했다면 다르다.
+ * 문자열 표기가 달라도(`+00:00` vs `Z`, 소수점 자릿수) 같은 시각이면 같다.
+ */
+export function sameRevision(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
+  const x = Date.parse(a);
+  const y = Date.parse(b);
+  return !Number.isNaN(x) && !Number.isNaN(y) && x === y;
+}
