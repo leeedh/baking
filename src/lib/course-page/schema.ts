@@ -168,3 +168,21 @@ export function parseCoursePage(json: unknown): CoursePage | null {
   const parsed = CoursePageSchema.safeParse(json);
   return parsed.success ? parsed.data : null;
 }
+
+/** 페이지가 참조하는 사진 URL 전부(갤러리 + 배우는 기술 사진). */
+export function pageImageUrls(page: CoursePage): string[] {
+  const urls: string[] = [];
+  for (const s of page.sections) {
+    if (s.type === 'gallery') urls.push(...s.photos.map((p) => p.url));
+    if (s.type === 'skills' && s.photoUrl) urls.push(s.photoUrl);
+  }
+  return urls;
+}
+
+/**
+ * 사진이 모두 **이 클래스 폴더**의 것인가. 스키마는 courseId를 모르므로 `pages/`까지만
+ * 보고, 저장·게시 라우트가 이 함수로 클래스 단위까지 좁힌다.
+ */
+export function pageImagesBelongTo(page: CoursePage, courseId: string): boolean {
+  return pageImageUrls(page).every((url) => isOwnedPageImageUrl(url, courseId));
+}

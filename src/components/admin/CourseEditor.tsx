@@ -103,7 +103,12 @@ export default function CourseEditor({
     // 팝업 차단을 피하려고 클릭 순간에 창부터 연다. 미리보기는 저장된 초안을 읽으므로
     // 저장을 마친 뒤 주소를 넣는다.
     const win = window.open('', '_blank');
-    await autosave.flush();
+    // 저장이 실패하면 미리보기는 옛 초안을 보여 준다 — 창을 닫고 편집기의 저장 오류를 보게 한다.
+    // (팝업 차단 시 같은 탭으로 이동하는 것도 저장에 성공했을 때만이라 수정을 잃지 않는다.)
+    if (!(await autosave.flush())) {
+      win?.close();
+      return;
+    }
     const url = `/${locale}/admin/courses/${course.id}/preview`;
     if (win) win.location.href = url;
     else window.location.href = url;

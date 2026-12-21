@@ -1,7 +1,7 @@
 import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
-import { CoursePageSchema } from '@/lib/course-page/schema';
+import { CoursePageSchema, pageImagesBelongTo } from '@/lib/course-page/schema';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -35,6 +35,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       first
         ? `상세페이지 형식이 올바르지 않습니다: ${first}`
         : '상세페이지 형식이 올바르지 않습니다.',
+    );
+  }
+  // 스키마는 courseId를 모른다 — 다른 클래스 폴더의 사진은 여기서 막는다.
+  if (!pageImagesBelongTo(parsed.data, id)) {
+    return problem(
+      400,
+      'invalid-request',
+      'Foreign image',
+      '이 클래스에 업로드한 사진만 쓸 수 있습니다.',
     );
   }
 

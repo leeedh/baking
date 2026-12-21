@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { defaultCoursePage } from './defaults';
-import { CoursePageSchema, LIMITS, parseCoursePage } from './schema';
+import { CoursePageSchema, LIMITS, pageImagesBelongTo, parseCoursePage } from './schema';
 
 const OWN = 'https://abc.supabase.co/storage/v1/object/public/course-images/pages/c1/x.jpg';
+
+// 사진 URL은 우리 스토리지 origin과 비교한다(course-image.ts).
+beforeAll(() => {
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://abc.supabase.co');
+});
 
 function page() {
   return defaultCoursePage();
@@ -111,5 +116,28 @@ describe('상세페이지 스키마', () => {
     expect(parseCoursePage(null)).toBeNull();
     expect(parseCoursePage({ schemaVersion: 2, sections: [] })).toBeNull();
     expect(parseCoursePage('oops')).toBeNull();
+  });
+});
+
+describe('pageImagesBelongTo', () => {
+  function withPhotos(galleryUrl: string, skillsUrl: string | null) {
+    return withSection((s) => {
+      for (const sec of s) {
+        if (sec.type === 'gallery')
+          sec.photos = [{ url: galleryUrl, alt: { ko: '' }, caption: { ko: '' } }];
+        if (sec.type === 'skills') sec.photoUrl = skillsUrl;
+      }
+    });
+  }
+
+  it('이 클래스 폴더의 사진만 있으면 통과한다', () => {
+    expect(pageImagesBelongTo(withPhotos(OWN, OWN), 'c1')).toBe(true);
+    expect(pageImagesBelongTo(page(), 'c1')).toBe(true);
+  });
+
+  it('다른 클래스 폴더의 사진이 하나라도 있으면 거부한다', () => {
+    const other = OWN.replace('/pages/c1/', '/pages/c2/');
+    expect(pageImagesBelongTo(withPhotos(OWN, other), 'c1')).toBe(false);
+    expect(pageImagesBelongTo(withPhotos(other, null), 'c1')).toBe(false);
   });
 });

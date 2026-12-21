@@ -234,7 +234,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
  * (처음 여는 클래스는 템플릿에서 시작하고, 게시만 해 두고 초안이 없는 경우도 이어서 고친다).
  *
  * 형식이 어긋난 jsonb는 버리고 다음 후보로 넘어간다 — 편집기가 열리지 않는 것보다
- * 템플릿에서 다시 시작하는 편이 낫다.
+ * 템플릿에서 다시 시작하는 편이 낫다. 단 **조회 실패**는 대체하지 않고 던진다.
  */
 async function getCoursePageRows(
   admin: ReturnType<typeof createAdminClient>,
@@ -253,11 +253,16 @@ async function getCoursePageRows(
       .maybeSingle(),
   ]);
 
-  const draft = parseCoursePage(draftRes.data?.sections);
-  const published = parseCoursePage(publishedRes.data?.page_sections);
+  // 조회 실패를 "초안 없음"으로 삼키면 대체 내용으로 열린 편집기의 다음 자동저장이
+  // 기존 초안을 통째로 덮는다 — 실패는 던져서 편집기를 아예 열지 않는다.
+  const draftRow = unwrap(draftRes, '상세페이지 초안');
+  const publishedRow = unwrap(publishedRes, '상세페이지 공개본');
+
+  const draft = parseCoursePage(draftRow?.sections);
+  const published = parseCoursePage(publishedRow?.page_sections);
   return {
     draft: draft ?? published ?? defaultCoursePage(),
-    draftUpdatedAt: draft ? (draftRes.data?.updated_at ?? null) : null,
-    publishedAt: publishedRes.data?.page_published_at ?? null,
+    draftUpdatedAt: draft ? (draftRow?.updated_at ?? null) : null,
+    publishedAt: publishedRow?.page_published_at ?? null,
   };
 }

@@ -2,7 +2,7 @@ import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
-import { parseCoursePage } from '@/lib/course-page/schema';
+import { pageImagesBelongTo, parseCoursePage } from '@/lib/course-page/schema';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
@@ -52,6 +52,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       'page-invalid',
       'Invalid draft',
       '상세페이지 초안의 형식이 올바르지 않아 게시할 수 없습니다.',
+    );
+  }
+  if (!pageImagesBelongTo(page, id)) {
+    return problem(
+      422,
+      'page-invalid',
+      'Foreign image',
+      '이 클래스에 업로드한 사진만 쓸 수 있습니다.',
     );
   }
 

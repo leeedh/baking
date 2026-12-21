@@ -49,12 +49,43 @@ export function ownedImageKey(url: string | null | undefined): string | null {
   return key ? decodeURIComponent(key) : null;
 }
 
+/** 스토리지 origin — 환경변수가 없거나 형식이 틀리면 null(그때는 모든 사진을 거부한다). */
+function storageOrigin(): string | null {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!base) return null;
+  try {
+    return new URL(base).origin;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * 상세페이지 섹션 사진으로 받아도 되는 URL인가 — https이고, 우리 버킷의
- * `pages/` 아래 객체여야 한다. 외부 이미지 링크를 섹션에 심는 것을 막는다.
+ * 상세페이지 섹션 사진으로 받아도 되는 URL인가 — 우리 Supabase 스토리지 origin의
+ * `course-images` 공개 객체이고, 키가 `pages/` 아래여야 한다. `courseId`를 주면
+ * **그 클래스의 폴더**(`pages/<courseId>/`)만 허용한다 — 다른 클래스 사진에 기대면
+ * 그 클래스를 지울 때 함께 사라진다.
+ *
+ * 마커 문자열 포함 여부만 보면 `https://evil.example/storage/v1/object/public/course-images/…`
+ * 같은 외부 URL이 통과하므로 origin과 경로 시작을 정확히 비교한다.
  */
-export function isOwnedPageImageUrl(url: string): boolean {
-  if (!url.startsWith('https://')) return false;
-  const key = ownedImageKey(url);
-  return !!key && key.startsWith('pages/') && !key.includes('..');
+export function isOwnedPageImageUrl(url: string, courseId?: string): boolean {
+  const origin = storageOrigin();
+  if (!origin) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' || parsed.origin !== origin) return false;
+  if (!parsed.pathname.startsWith(PUBLIC_MARKER)) return false;
+  let key: string;
+  try {
+    key = decodeURIComponent(parsed.pathname.slice(PUBLIC_MARKER.length));
+  } catch {
+    return false;
+  }
+  if (key.includes('..')) return false;
+  return key.startsWith(courseId ? pageImagePrefix(courseId) : 'pages/') && !key.endsWith('/');
 }
