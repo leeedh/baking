@@ -21,9 +21,18 @@ export function canSkipSave(s: SyncSnapshot): boolean {
   return s.current === s.saved && s.persisted && !s.uncertain;
 }
 
-/** 떠날 때 백업·keepalive 없이 그냥 떠나도 되는가(진행 중인 저장이 있으면 안 된다). */
-export function isSettledOnLeave(s: SyncSnapshot & { inflight: boolean }): boolean {
-  return s.current === s.saved && !s.inflight && !s.uncertain;
+/**
+ * 떠날 때 백업·keepalive 없이 그냥 떠나도 되는가(진행 중인 저장이 있으면 안 된다).
+ *
+ * `replaceUnsaved`: 깨진 초안을 화면의 대체 내용으로 바꾸기로 확인했지만 아직 서버에 쓰지 못했다.
+ * 그 대체 내용은 화면의 "저장본"과 같아 보여도 서버에 없으므로 보내야 한다. 손대지 않은 새
+ * 클래스(초안 행 없음)는 이 표시가 없어 그냥 떠난다 — `persisted`만으로 판정하면 열어 보기만
+ * 해도 빈 초안을 쓰게 된다.
+ */
+export function isSettledOnLeave(
+  s: SyncSnapshot & { inflight: boolean; replaceUnsaved: boolean },
+): boolean {
+  return s.current === s.saved && !s.inflight && !s.uncertain && !s.replaceUnsaved;
 }
 
 /**

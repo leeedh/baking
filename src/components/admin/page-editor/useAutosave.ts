@@ -166,6 +166,9 @@ export function useAutosave(
   // 섹션이 남아 있을 수 있다. 화면의 수정은 브라우저 백업으로만 남긴다.
   const awaitingReplace = useRef(initialInvalid);
   const [replacePending, setReplacePending] = useState(initialInvalid);
+  // 바꾸기를 확인했지만 서버가 아직 확인해 주지 않았다. 대체 내용은 savedJson과 같아 보여도
+  // 서버에 없으므로, 디바운스 전에 떠나도 keepalive로 보내야 한다. 저장 응답이 오면 내린다.
+  const replaceUnsaved = useRef(false);
   // 떠나면서 보낸(응답 대기 중인) 본문 — pagehide 뒤 언마운트가 같은 본문을 또 보내지 않게.
   const leavingJson = useRef<string | null>(null);
   // 진행 중인 일반 저장의 본문. 확인된 저장본과 다른 내용이 아직 서버로 가는 중일 수 있다.
@@ -204,6 +207,7 @@ export function useAutosave(
       uncertain.current = false;
       ackUpdatedAt.current = updatedAt;
       persisted.current = true;
+      replaceUnsaved.current = false;
       setDraftUpdatedAt(updatedAt);
       // 화면 전체가 서버에 확인됐다 — 이 탭의 백업과 이 탭이 복구해 온 백업은 더 필요 없다.
       // 다른 탭의 백업은 키가 달라 건드리지 않는다.
@@ -296,6 +300,7 @@ export function useAutosave(
   /** 운영자가 확인했다 — 지금 화면으로 깨진 초안을 바꾼다(다음 저장부터 서버에 쓴다). */
   const confirmReplace = useCallback(() => {
     awaitingReplace.current = false;
+    replaceUnsaved.current = true;
     setReplacePending(false);
     setError(null);
     setState('dirty');
@@ -323,6 +328,7 @@ export function useAutosave(
       uncertain: uncertain.current,
       // 떠날 때 보낸 keepalive도 아직 커밋될 수 있다(뒤로가기 캐시로 돌아와 되돌린 경우).
       inflight: inflightJson.current !== null || leavingJson.current !== null,
+      replaceUnsaved: replaceUnsaved.current,
     });
     if (settled) {
       // 서버와 맞춰진 채로 떠난다 — 이 탭이 전에 남긴 백업(예: 한도 초과로 keepalive를 생략하고

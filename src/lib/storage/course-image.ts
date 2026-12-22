@@ -23,9 +23,15 @@ export const COURSE_IMAGE_EXT: Record<CourseImageMime, string> = {
 
 const PUBLIC_MARKER = `/storage/v1/object/public/${COURSE_IMAGE_BUCKET}/`;
 
-/** 상세페이지 섹션 사진의 키 접두어. 클래스 삭제 시 이 접두어째 정리한다. */
+/**
+ * 상세페이지 섹션 사진의 키 접두어. 클래스 삭제 시 이 접두어째 정리한다.
+ *
+ * UUID는 소문자로 맞춘다 — Postgres는 대문자 UUID를 받아 소문자로 돌려주므로, 업로드는 DB가
+ * 돌려준 id로, 저장·게시·삭제는 주소의 id로 접두어를 만들면 대소문자가 달라 같은 클래스의
+ * 사진을 남의 것으로 보거나 지우지 못한다. 네 경로가 모두 이 함수를 거치게 한다.
+ */
 export function pageImagePrefix(courseId: string): string {
-  return `pages/${courseId}/`;
+  return `pages/${courseId.toLowerCase()}/`;
 }
 
 /**

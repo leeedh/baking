@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { isOwnedPageImageUrl, ownedImageKey } from './course-image';
+import { isOwnedPageImageUrl, ownedImageKey, pageImagePrefix } from './course-image';
 
 const BASE = 'https://abc.supabase.co/storage/v1/object/public/course-images/';
 const COURSE = '11111111-2222-3333-4444-555555555555';
@@ -39,6 +39,13 @@ describe('isOwnedPageImageUrl', () => {
     expect(isOwnedPageImageUrl(`${BASE}pages/${COURSE}/`, COURSE)).toBe(false);
     expect(isOwnedPageImageUrl(`${BASE}thumbnails/x.jpg`)).toBe(false);
     expect(isOwnedPageImageUrl('not a url')).toBe(false);
+  });
+
+  it('대문자 UUID로 들어온 주소도 DB가 돌려준 소문자 폴더와 같은 클래스로 본다', () => {
+    const lower = 'abcdef12-3456-4789-abcd-ef1234567890';
+    const upper = lower.toUpperCase();
+    expect(pageImagePrefix(upper)).toBe(`pages/${lower}/`);
+    expect(isOwnedPageImageUrl(`${BASE}pages/${lower}/photo.jpg`, upper)).toBe(true);
   });
 
   it('스토리지 환경변수가 없으면 모두 거부한다', () => {

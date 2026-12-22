@@ -19,14 +19,24 @@ describe('canSkipSave', () => {
 });
 
 describe('isSettledOnLeave', () => {
+  const leave = { ...base, inflight: false, replaceUnsaved: false };
+
   it('확인된 저장본과 같고 진행 중·불확실한 저장이 없으면 그냥 떠난다', () => {
-    expect(isSettledOnLeave({ ...base, inflight: false })).toBe(true);
+    expect(isSettledOnLeave(leave)).toBe(true);
+  });
+
+  it('손대지 않은 새 클래스(초안 행 없음)는 빈 초안을 쓰지 않고 떠난다', () => {
+    expect(isSettledOnLeave({ ...leave, persisted: false })).toBe(true);
+  });
+
+  it('깨진 초안 바꾸기를 확인했지만 아직 쓰지 못했다 — 화면이 저장본과 같아도 보낸다', () => {
+    expect(isSettledOnLeave({ ...leave, persisted: false, replaceUnsaved: true })).toBe(false);
   });
 
   it('진행 중인 저장이 있거나 마지막 저장이 실패했으면 백업·전송한다', () => {
-    expect(isSettledOnLeave({ ...base, inflight: true })).toBe(false);
-    expect(isSettledOnLeave({ ...base, inflight: false, uncertain: true })).toBe(false);
-    expect(isSettledOnLeave({ ...base, current: 'B', inflight: false })).toBe(false);
+    expect(isSettledOnLeave({ ...leave, inflight: true })).toBe(false);
+    expect(isSettledOnLeave({ ...leave, uncertain: true })).toBe(false);
+    expect(isSettledOnLeave({ ...leave, current: 'B' })).toBe(false);
   });
 });
 
