@@ -394,8 +394,8 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
 /**
  * 운영자 **작성본 미리보기** — 초안 상세페이지를 수강생 화면과 같은 모양으로 만든다.
  *
- * ⚠️ service_role로 미게시 클래스까지 읽으므로 호출부가 반드시 운영자임을 먼저 확인해야
- * 한다(preview 페이지의 role 가드). 캐시하지 않는다 — 초안은 운영자 한 사람의 작업물이고,
+ * 운영자 본인 세션(쿠키 클라이언트)으로 읽는다 — 미게시 클래스·차시·초안은 관리자 RLS
+ * 정책만 허용하므로, 화면의 role 가드와 조회 시점의 RLS가 이중으로 막는다. 캐시하지 않는다 — 초안은 운영자 한 사람의 작업물이고,
  * 저장할 때마다 달라진다. course_catalog 뷰는 게시된 클래스만 담아서 courses를 직접 읽는다.
  * 평점·수강생 수·후기는 미리보기에 필요 없어 0/빈 값으로 둔다.
  */
@@ -405,7 +405,9 @@ export async function getCoursePreview(
 ): Promise<
   (Omit<CourseDetail, 'canReview' | 'myReview'> & { draftUpdatedAt: string | null }) | null
 > {
-  const admin = createAdminClient();
+  // 운영자 **본인 세션**으로 읽는다 — 화면의 role 확인 뒤 권한이 회수돼도 조회 시점의 RLS
+  // (관리자 정책)가 다시 막는다. service_role로 읽으면 앞선 확인이 유일한 관문이 된다.
+  const admin = await createClient();
   const [courseRes, lessonsRes, draftRes] = await Promise.all([
     admin
       .from('courses')

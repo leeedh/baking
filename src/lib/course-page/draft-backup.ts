@@ -7,8 +7,11 @@ import { sameRevision } from './status';
  * keepalive 본문을 64KB로 제한해 큰 초안(한글이 많은 2개 국어 초안 등)은 전송 자체가
  * 실패할 수 있다. 그래서 떠날 때 백업을 남기고, 다음에 편집기를 열 때 복구한다.
  *
- * 복구는 **백업의 기준 초안이 지금 서버 초안과 같거나, 서버 초안을 마지막으로 쓴 것이 백업을
- * 남긴 바로 그 탭일 때만** 한다. 후자는 떠날 때 진행 중이던 같은 탭의 저장(B)이 나중에 커밋된
+ * 백업은 **탭(편집 세션)마다 따로** 둔다 — 같은 클래스를 두 탭에서 고치다 둘 다 저장하지 못하고
+ * 닫으면 한 칸을 나눠 쓸 경우 나중 탭이 먼저 탭의 유일한 사본을 덮는다.
+ *
+ * 복구 대상은 **백업의 기준 초안이 지금 서버 초안과 같거나, 서버 초안을 마지막으로 쓴 것이 백업을
+ * 남긴 바로 그 탭일 때**다. 후자는 떠날 때 진행 중이던 같은 탭의 저장(B)이 나중에 커밋된
  * 경우다 — 백업(C)은 B 이후의 수정이므로 복구해야 맞다. 그 뒤 다른 창이 저장했다면 서버의
  * 편집 세션이 그 창으로 바뀌어 여전히 거부된다(서버의 저장 함수가 막는 것과 같은 규칙).
  */
@@ -19,6 +22,8 @@ export type DraftBackup = {
   base: string | null;
   /** 백업을 남긴 탭의 편집 세션. 서버 초안을 마지막으로 쓴 것이 이 탭이면 충돌이 아니다. */
   session: string;
+  /** 백업을 남긴 시각(ms). 복구 후보가 여럿이면 가장 최근 것을 화면에 올린다. */
+  savedAt: number;
 };
 
 /** 편집기를 열 때 읽은 서버 초안. */
@@ -31,8 +36,20 @@ export type ServerDraft = {
 
 export type RestoreDecision = 'none' | 'restore' | 'discard-same' | 'discard-stale';
 
-export function draftBackupKey(courseId: string): string {
-  return `course-page-draft-backup:${courseId}`;
+const PREFIX = 'course-page-draft-backup:';
+
+/** 이 클래스의 백업 키 접두사. 이 뒤에 세션 id가 붙는다. */
+export function draftBackupPrefix(courseId: string): string {
+  return `${PREFIX}${courseId}:`;
+}
+
+export function draftBackupKey(courseId: string, session: string): string {
+  return `${draftBackupPrefix(courseId)}${session}`;
+}
+
+/** 탭별로 나누기 전의 옛 키(클래스당 한 칸). 열 때 지운다. */
+export function legacyDraftBackupKey(courseId: string): string {
+  return `${PREFIX}${courseId}`;
 }
 
 /** localStorage 원문을 검증해 읽는다. 형식이 어긋나면 null(버린다). */
@@ -42,17 +59,18 @@ export function parseDraftBackup(raw: string | null): DraftBackup | null {
     const v = JSON.parse(raw) as Partial<DraftBackup>;
     if (typeof v.body !== 'string') return null;
     if (v.base !== null && typeof v.base !== 'string') return null;
-    // 세션이 없는 옛 형식 백업은 판정 근거가 부족하다 — 버린다.
+    // 세션·시각이 없는 옛 형식 백업은 판정 근거가 부족하다 — 버린다.
     if (typeof v.session !== 'string' || v.session === '') return null;
-    return { body: v.body, base: v.base, session: v.session };
+    if (typeof v.savedAt !== 'number' || !Number.isFinite(v.savedAt)) return null;
+    return { body: v.body, base: v.base, session: v.session, savedAt: v.savedAt };
   } catch {
     return null;
   }
 }
 
 /**
- * 편집기를 열 때 백업을 어떻게 할지.
- * - `restore`: 같은 초안에서 출발한 미저장 수정 — 화면에 복구하고 자동저장이 이어 저장한다.
+ * 백업 하나를 어떻게 할지.
+ * - `restore`: 같은 초안에서 출발한 미저장 수정 — 복구 후보.
  * - `discard-same`: 서버에 이미 같은 내용이 있다(keepalive가 성공했다) — 조용히 지운다.
  * - `discard-stale`: 그 사이 다른 창이 저장했다 — 덮지 않고 지운다(사용자에게 알린다).
  */
@@ -68,10 +86,37 @@ export function decideDraftRestore(
   return sameBase || writtenBySameTab ? 'restore' : 'discard-stale';
 }
 
-/**
- * 저장 확인을 받은 탭이 이 백업을 지워도 되는가 — 자기 탭이 남긴, 방금 확인된 본문일 때만.
- * 다른 탭의 백업이거나 내가 그 뒤에 더 고친 본문이면 남겨 둔다.
- */
-export function ownsBackup(backup: DraftBackup, session: string, ackedBody: string): boolean {
-  return backup.session === session && backup.body === ackedBody;
+export type BackupEntry = { key: string; backup: DraftBackup };
+
+export type RestorePlan = {
+  /** 화면에 올릴 백업(가장 최근의 복구 후보). */
+  restore: BackupEntry | null;
+  /** 나머지 복구 후보 — 지우지 않고 남겨 두어 운영자가 고르게 한다(다른 탭의 사본). */
+  others: BackupEntry[];
+  /** 지울 키(형식이 깨졌거나, 서버와 같거나, 다른 창 저장에 밀린 것). */
+  drop: string[];
+  /** 다른 창 저장에 밀려 버린 개수(안내용). */
+  staleCount: number;
+};
+
+/** 열 때 찾은 백업들(키 + 원문)을 판정해 복구·보존·삭제로 나눈다. */
+export function planRestore(
+  raws: Array<{ key: string; raw: string | null }>,
+  server: ServerDraft,
+): RestorePlan {
+  const candidates: BackupEntry[] = [];
+  const drop: string[] = [];
+  let staleCount = 0;
+  for (const { key, raw } of raws) {
+    const backup = parseDraftBackup(raw);
+    const decision = decideDraftRestore(backup, server);
+    if (decision === 'restore' && backup) {
+      candidates.push({ key, backup });
+    } else {
+      drop.push(key);
+      if (decision === 'discard-stale') staleCount += 1;
+    }
+  }
+  candidates.sort((a, b) => b.backup.savedAt - a.backup.savedAt);
+  return { restore: candidates[0] ?? null, others: candidates.slice(1), drop, staleCount };
 }

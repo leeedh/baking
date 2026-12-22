@@ -4,11 +4,11 @@ import { useToast } from '@/components/ui/Toast';
 import { readError } from '@/lib/api/read-error';
 import { canSkipSave, isSettledOnLeave } from '@/lib/course-page/autosave-policy';
 import {
-  type DraftBackup,
-  decideDraftRestore,
   draftBackupKey,
-  ownsBackup,
+  draftBackupPrefix,
+  legacyDraftBackupKey,
   parseDraftBackup,
+  planRestore,
 } from '@/lib/course-page/draft-backup';
 import { type CoursePage, parseCoursePage } from '@/lib/course-page/schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,38 +19,51 @@ const DEBOUNCE_MS = 1000;
 /** 브라우저의 keepalive 본문 한도(64KiB)보다 여유 있게. 넘으면 보내 봐야 실패한다. */
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
-function readBackup(courseId: string): string | null {
+/** 이 클래스의 백업 키·원문 전부(탭별로 따로 저장돼 있다). */
+function listBackups(courseId: string): Array<{ key: string; raw: string | null }> {
   try {
-    return window.localStorage.getItem(draftBackupKey(courseId));
+    const prefix = draftBackupPrefix(courseId);
+    const out: Array<{ key: string; raw: string | null }> = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(prefix)) out.push({ key, raw: window.localStorage.getItem(key) });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function readBackup(key: string) {
+  try {
+    return parseDraftBackup(window.localStorage.getItem(key));
   } catch {
     return null;
   }
 }
 
-function writeBackup(courseId: string, body: string, base: string | null, session: string): void {
+function readBackupBody(key: string): string | null {
+  return readBackup(key)?.body ?? null;
+}
+
+function writeBackup(key: string, body: string, base: string | null, session: string): void {
   try {
-    window.localStorage.setItem(draftBackupKey(courseId), JSON.stringify({ body, base, session }));
+    window.localStorage.setItem(key, JSON.stringify({ body, base, session, savedAt: Date.now() }));
   } catch {
     // 저장 공간이 없거나 막혀 있다 — keepalive가 유일한 경로로 남는다.
   }
 }
 
-/**
- * 백업을 지운다. `onlyFor`를 주면 **그 탭(세션)이 남긴 그 본문**일 때만 지운다 — 백업은 같은
- * 클래스를 여는 모든 탭이 한 칸을 같이 쓰므로, 늦게 도착한 내 저장 응답이 다른 탭의 유일한
- * 백업을 지우면 안 된다.
- */
-function clearBackup(courseId: string, onlyFor?: (stored: DraftBackup) => boolean): void {
+function removeBackup(key: string): void {
   try {
-    if (onlyFor) {
-      const stored = parseDraftBackup(window.localStorage.getItem(draftBackupKey(courseId)));
-      if (!stored || !onlyFor(stored)) return;
-    }
-    window.localStorage.removeItem(draftBackupKey(courseId));
+    window.localStorage.removeItem(key);
   } catch {
     // 위와 같음.
   }
 }
+
+/** 다른 탭이 남긴(아직 고르지 않은) 복구 후보. */
+export type OtherBackup = { key: string; savedAt: number };
 
 type SaveRequest = {
   page: CoursePage;
@@ -109,7 +122,9 @@ async function putDraft(
  *   않는다 — 되돌린 내용(A)이 저장됨으로 보이는데 서버에는 B가 남는 일을 막는다.
  * - keepalive는 본문 64KiB 한도가 있어 큰 초안은 보낼 수 없다. 그래서 떠날 때 저장되지 않은
  *   변경을 **브라우저(localStorage)에 백업**하고, 다음에 열 때 같은 초안에서 출발했으면 복구한다
- *   (`lib/course-page/draft-backup.ts`). 화면 전체가 서버에 확인되면 백업을 지운다.
+ *   (`lib/course-page/draft-backup.ts`). 백업은 **탭마다 따로** 두며, 화면 전체가 서버에
+ *   확인되면 이 탭의 백업(과 이 탭이 복구해 온 백업)만 지운다. 열 때 복구 후보가 여럿이면 가장
+ *   최근 것을 올리고 나머지는 지우지 않고 `otherBackups`로 내보내 운영자가 고르게 한다.
  *
  * 저장은 courses가 아니라 course_page_drafts만 쓰므로 공개 화면은 흔들리지 않는다.
  */
@@ -143,8 +158,10 @@ export function useAutosave(
   const inflightJson = useRef<string | null>(null);
   // 마지막 저장 시도가 실패해 서버 상태를 모른다(커밋됐는데 응답만 잃었을 수 있다).
   const uncertain = useRef(false);
-  // 열 때 복구한 백업(이전 세션 것). 복구분이 저장 확인되면 그 백업을 지운다.
-  const restoredBackup = useRef<DraftBackup | null>(null);
+  // 이 탭이 복구해 온 백업(이전 세션 것)의 키·본문. 복구분이 저장 확인되면 그 백업을 지운다.
+  const restoredBackup = useRef<{ key: string; body: string } | null>(null);
+  const [otherBackups, setOtherBackups] = useState<OtherBackup[]>([]);
+  const ownKey = draftBackupKey(courseId, session.current);
   const restoreRef = useRef(onRestore);
   restoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,24 +191,19 @@ export function useAutosave(
       ackUpdatedAt.current = updatedAt;
       persisted.current = true;
       setDraftUpdatedAt(updatedAt);
-      // 화면 전체가 서버에 확인됐다 — 브라우저 백업은 더 필요 없다.
+      // 화면 전체가 서버에 확인됐다 — 이 탭의 백업과 이 탭이 복구해 온 백업은 더 필요 없다.
+      // 다른 탭의 백업은 키가 달라 건드리지 않는다.
       if (JSON.stringify(latest.current) === body) {
-        const mine = session.current as string;
+        removeBackup(ownKey);
         const restored = restoredBackup.current;
-        // 내 탭이 남긴 이 본문의 백업, 또는 이 탭이 열 때 복구한 바로 그 백업(이전 세션 것)만.
-        clearBackup(
-          courseId,
-          (stored) =>
-            ownsBackup(stored, mine, body) ||
-            (restored !== null &&
-              stored.session === restored.session &&
-              stored.body === restored.body),
-        );
+        if (restored && readBackupBody(restored.key) === restored.body) {
+          removeBackup(restored.key);
+        }
         restoredBackup.current = null;
       }
       return true;
     },
-    [courseId],
+    [ownKey],
   );
 
   // 순환 참조(saveNow ↔ schedule)를 ref로 끊는다.
@@ -277,14 +289,13 @@ export function useAutosave(
     });
     if (settled) {
       // 서버와 맞춰진 채로 떠난다 — 이 탭이 전에 남긴 백업(예: 한도 초과로 keepalive를 생략하고
-      // 떠났다가 뒤로가기로 돌아와 되돌린 경우)은 낡았으니 지운다. 다른 탭의 백업은 둔다.
-      const mine = session.current as string;
-      clearBackup(courseId, (stored) => stored.session === mine);
+      // 떠났다가 뒤로가기로 돌아와 되돌린 경우)은 낡았으니 지운다. 다른 탭의 백업은 키가 다르다.
+      removeBackup(ownKey);
       return;
     }
     if (current === leavingJson.current) return;
     // keepalive가 실패해도(64KiB 초과·네트워크) 다음에 열 때 복구할 수 있게 먼저 백업한다.
-    writeBackup(courseId, current, ackUpdatedAt.current, session.current as string);
+    writeBackup(ownKey, current, ackUpdatedAt.current, session.current as string);
     const { req, body } = nextRequest();
     // 한도를 넘으면 보내지 않는다 — 백업이 다음 방문에 복구한다.
     if (new TextEncoder().encode(JSON.stringify(req)).length > KEEPALIVE_MAX_BYTES) return;
@@ -293,37 +304,58 @@ export function useAutosave(
       if (outcome.kind === 'ok') acknowledge(body, outcome.updatedAt, req.seq);
       else uncertain.current = true;
       if (leavingJson.current === body) leavingJson.current = null;
+      // 뒤로가기 캐시로 돌아와 이 응답 전에 화면을 고쳤거나 되돌렸다면(변경 감지는 그때의
+      // 저장본과 같아 보여 건너뛰었을 수 있다) 지금 화면을 다시 맞춘다. 페이지가 정말 사라졌다면
+      // 타이머는 돌지 않는다.
+      if (JSON.stringify(latest.current) !== savedJson.current || uncertain.current) {
+        setState('dirty');
+        scheduleRef.current();
+      } else {
+        setState('saved');
+      }
     });
-  }, [courseId, acknowledge, nextRequest]);
+  }, [courseId, ownKey, acknowledge, nextRequest]);
+
+  /** 백업 하나를 화면에 올린다. 지금 복구해 둔 다른 백업은 후보 목록으로 되돌린다. */
+  const adoptBackup = useCallback((key: string, body: string): boolean => {
+    let restored: CoursePage | null = null;
+    try {
+      restored = parseCoursePage(JSON.parse(body));
+    } catch {
+      restored = null;
+    }
+    if (!restored) return false;
+    const previous = restoredBackup.current;
+    restoredBackup.current = { key, body };
+    setOtherBackups((list) => {
+      const rest = list.filter((b) => b.key !== key);
+      if (!previous || previous.key === key) return rest;
+      const saved = readBackup(previous.key);
+      return saved ? [...rest, { key: previous.key, savedAt: saved.savedAt }] : rest;
+    });
+    // 화면에 올리면 변경 감지가 자동저장을 건다. 백업은 그 저장이 확인될 때 지운다.
+    restoreRef.current(restored);
+    return true;
+  }, []);
 
   // 열 때 한 번 — 지난번에 저장하지 못하고 떠난 변경이 브라우저에 남아 있으면 복구한다.
   // 처음 열 때의 서버 초안(initialUpdatedAt·initialSession·savedJson 초기값)을 기준으로 한 번만 판정한다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회 판정
   useEffect(() => {
-    const backup = parseDraftBackup(readBackup(courseId));
-    const decision = decideDraftRestore(backup, {
+    removeBackup(legacyDraftBackupKey(courseId));
+    const plan = planRestore(listBackups(courseId), {
       updatedAt: initialUpdatedAt,
       session: initialSession,
       json: savedJson.current,
     });
-    if (decision === 'none') return;
-    if (decision === 'restore' && backup) {
-      let restored: CoursePage | null = null;
-      try {
-        restored = parseCoursePage(JSON.parse(backup.body));
-      } catch {
-        restored = null;
-      }
-      if (restored) {
-        // 화면에 올리면 변경 감지가 자동저장을 건다. 백업은 그 저장이 확인될 때 지운다.
-        restoredBackup.current = backup;
-        restoreRef.current(restored);
-        toast({ tone: 'info', message: '저장되지 않았던 상세페이지 수정을 복구했습니다.' });
-        return;
-      }
+    for (const key of plan.drop) removeBackup(key);
+    setOtherBackups(plan.others.map((e) => ({ key: e.key, savedAt: e.backup.savedAt })));
+    if (plan.restore && adoptBackup(plan.restore.key, plan.restore.backup.body)) {
+      toast({ tone: 'info', message: '저장되지 않았던 상세페이지 수정을 복구했습니다.' });
+    } else if (plan.restore) {
+      removeBackup(plan.restore.key);
     }
-    clearBackup(courseId);
-    if (decision === 'discard-stale') {
+    if (plan.staleCount > 0) {
       toast({
         tone: 'error',
         message:
@@ -331,6 +363,32 @@ export function useAutosave(
       });
     }
   }, [courseId]);
+
+  /** 다른 탭이 남긴 사본으로 바꾼다 — 먼저 지금 화면을 저장해 두므로 잃는 내용이 없다. */
+  const applyOtherBackup = useCallback(
+    async (key: string): Promise<void> => {
+      const body = readBackupBody(key);
+      if (!body) {
+        setOtherBackups((list) => list.filter((b) => b.key !== key));
+        return;
+      }
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      if (!(await save())) return;
+      if (!adoptBackup(key, body)) {
+        removeBackup(key);
+        setOtherBackups((list) => list.filter((b) => b.key !== key));
+      }
+    },
+    [adoptBackup, save],
+  );
+
+  const discardOtherBackup = useCallback((key: string) => {
+    removeBackup(key);
+    setOtherBackups((list) => list.filter((b) => b.key !== key));
+  }, []);
 
   useEffect(() => {
     // 뒤로가기 캐시에서 되살아났는데 떠날 때 보낸 저장이 실패했다면 다시 저장한다.
@@ -370,5 +428,14 @@ export function useAutosave(
     return save();
   }, [save]);
 
-  return { state, error, draftUpdatedAt, flush, retry: flush };
+  return {
+    state,
+    error,
+    draftUpdatedAt,
+    flush,
+    retry: flush,
+    otherBackups,
+    applyOtherBackup,
+    discardOtherBackup,
+  };
 }

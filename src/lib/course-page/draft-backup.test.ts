@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { decideDraftRestore, ownsBackup, parseDraftBackup } from './draft-backup';
+import {
+  decideDraftRestore,
+  draftBackupKey,
+  draftBackupPrefix,
+  parseDraftBackup,
+  planRestore,
+} from './draft-backup';
 
 const T1 = '2026-12-21T05:00:00.123456+00:00';
 const T2 = '2026-12-21T05:00:00.123457+00:00';
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
+const b = (body: string, base: string | null, session: string, savedAt = 1) => ({
+  body,
+  base,
+  session,
+  savedAt,
+});
 
 describe('decideDraftRestore', () => {
   it('백업이 없으면 아무것도 하지 않는다', () => {
@@ -12,85 +24,86 @@ describe('decideDraftRestore', () => {
   });
 
   it('같은 초안에서 출발한 미저장 수정은 복구한다', () => {
-    const backup = { body: '{"v":2}', base: T1, session: ME };
-    expect(decideDraftRestore(backup, { updatedAt: T1, session: OTHER, json: '{"v":1}' })).toBe(
-      'restore',
-    );
-    // 초안이 없던 상태에서 시작했고 지금도 없다.
     expect(
-      decideDraftRestore(
-        { body: '{"v":2}', base: null, session: ME },
-        { updatedAt: null, session: null, json: '{"v":1}' },
-      ),
+      decideDraftRestore(b('{"v":2}', T1, ME), { updatedAt: T1, session: OTHER, json: '{"v":1}' }),
+    ).toBe('restore');
+    expect(
+      decideDraftRestore(b('{"v":2}', null, ME), { updatedAt: null, session: null, json: '{}' }),
     ).toBe('restore');
   });
 
   it('서버에 이미 같은 내용이 있으면 지운다', () => {
-    const backup = { body: '{"v":2}', base: T1, session: ME };
-    expect(decideDraftRestore(backup, { updatedAt: T2, session: ME, json: '{"v":2}' })).toBe(
-      'discard-same',
-    );
+    expect(
+      decideDraftRestore(b('{"v":2}', T1, ME), { updatedAt: T2, session: ME, json: '{"v":2}' }),
+    ).toBe('discard-same');
   });
 
   it('A→B(저장 중)→C로 떠났고 B만 커밋됐다 — 같은 탭의 저장이므로 C를 복구한다', () => {
-    const backup = { body: '{"v":"C"}', base: T1, session: ME };
-    expect(decideDraftRestore(backup, { updatedAt: T2, session: ME, json: '{"v":"B"}' })).toBe(
-      'restore',
-    );
+    expect(
+      decideDraftRestore(b('{"v":"C"}', T1, ME), { updatedAt: T2, session: ME, json: '{"v":"B"}' }),
+    ).toBe('restore');
   });
 
   it('그 사이 다른 창이 저장했으면(마이크로초만 달라도) 덮지 않는다', () => {
-    const backup = { body: '{"v":2}', base: T1, session: ME };
-    expect(decideDraftRestore(backup, { updatedAt: T2, session: OTHER, json: '{"v":3}' })).toBe(
-      'discard-stale',
-    );
     expect(
-      decideDraftRestore(
-        { body: '{"v":2}', base: null, session: ME },
-        { updatedAt: T1, session: OTHER, json: '{"v":3}' },
-      ),
+      decideDraftRestore(b('{"v":2}', T1, ME), { updatedAt: T2, session: OTHER, json: '{"v":3}' }),
     ).toBe('discard-stale');
-    // 서버 세션을 모르면(옛 행) 같은 탭으로 치지 않는다.
-    expect(decideDraftRestore(backup, { updatedAt: T2, session: null, json: '{"v":3}' })).toBe(
-      'discard-stale',
+    expect(
+      decideDraftRestore(b('{"v":2}', T1, ME), { updatedAt: T2, session: null, json: '{"v":3}' }),
+    ).toBe('discard-stale');
+  });
+});
+
+describe('planRestore', () => {
+  const server = { updatedAt: T1, session: null, json: '{"v":0}' };
+  const entry = (session: string, backup: ReturnType<typeof b> | string | null) => ({
+    key: draftBackupKey('c1', session),
+    raw: backup === null ? null : typeof backup === 'string' ? backup : JSON.stringify(backup),
+  });
+
+  it('두 탭이 같은 초안에서 각자 남긴 사본은 둘 다 보존한다 — 최근 것을 올리고 나머지는 남긴다', () => {
+    const plan = planRestore(
+      [entry(ME, b('{"v":"mine"}', T1, ME, 10)), entry(OTHER, b('{"v":"other"}', T1, OTHER, 20))],
+      server,
     );
+    expect(plan.restore?.backup.body).toBe('{"v":"other"}');
+    expect(plan.others.map((e) => e.backup.body)).toEqual(['{"v":"mine"}']);
+    expect(plan.drop).toEqual([]);
+  });
+
+  it('깨진 백업·서버와 같은 백업·밀린 백업은 지운다', () => {
+    const plan = planRestore(
+      [
+        entry('broken', 'not json'),
+        entry('same', b('{"v":0}', T1, 'same')),
+        entry('stale', b('{"v":9}', T2, 'stale')),
+      ],
+      server,
+    );
+    expect(plan.restore).toBeNull();
+    expect(plan.drop).toHaveLength(3);
+    expect(plan.staleCount).toBe(1);
+  });
+
+  it('키는 클래스별 접두사 + 세션이다', () => {
+    expect(draftBackupKey('c1', ME).startsWith(draftBackupPrefix('c1'))).toBe(true);
+    expect(draftBackupKey('c1', ME)).not.toBe(draftBackupKey('c1', OTHER));
   });
 });
 
 describe('parseDraftBackup', () => {
   it('형식이 맞는 것만 읽는다', () => {
-    expect(parseDraftBackup(JSON.stringify({ body: '{}', base: T1, session: ME }))).toEqual({
-      body: '{}',
-      base: T1,
-      session: ME,
-    });
-    expect(parseDraftBackup(JSON.stringify({ body: '{}', base: null, session: ME }))).toEqual({
-      body: '{}',
-      base: null,
-      session: ME,
-    });
+    expect(parseDraftBackup(JSON.stringify(b('{}', T1, ME, 5)))).toEqual(b('{}', T1, ME, 5));
+    expect(parseDraftBackup(JSON.stringify(b('{}', null, ME, 5)))).toEqual(b('{}', null, ME, 5));
     expect(parseDraftBackup(null)).toBeNull();
     expect(parseDraftBackup('not json')).toBeNull();
-    expect(parseDraftBackup(JSON.stringify({ body: 1, base: T1, session: ME }))).toBeNull();
-    expect(parseDraftBackup(JSON.stringify({ body: '{}', session: ME }))).toBeNull();
+    expect(
+      parseDraftBackup(JSON.stringify({ body: 1, base: T1, session: ME, savedAt: 1 })),
+    ).toBeNull();
   });
 
-  it('세션이 없는 옛 형식 백업은 버린다', () => {
+  it('세션이나 시각이 없는 옛 형식 백업은 버린다', () => {
     expect(parseDraftBackup(JSON.stringify({ body: '{}', base: T1 }))).toBeNull();
-  });
-});
-
-describe('ownsBackup', () => {
-  it('내 탭이 남긴, 방금 확인된 본문의 백업만 지운다', () => {
-    expect(ownsBackup({ body: 'B', base: T1, session: ME }, ME, 'B')).toBe(true);
-  });
-
-  it('다른 탭의 백업은 늦게 온 내 저장 확인으로 지우지 않는다', () => {
-    expect(ownsBackup({ body: 'B', base: T1, session: OTHER }, ME, 'B')).toBe(false);
-    expect(ownsBackup({ body: 'C', base: T1, session: OTHER }, ME, 'B')).toBe(false);
-  });
-
-  it('내가 그 뒤 더 고친 본문의 백업은 남긴다', () => {
-    expect(ownsBackup({ body: 'C', base: T1, session: ME }, ME, 'B')).toBe(false);
+    expect(parseDraftBackup(JSON.stringify({ body: '{}', base: T1, session: ME }))).toBeNull();
   });
 });

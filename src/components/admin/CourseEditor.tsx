@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn';
 import { type EditorMenu, courseBlockers } from '@/lib/course-editor/blockers';
 import type { CoursePage } from '@/lib/course-page/schema';
 import { pageStatus } from '@/lib/course-page/status';
+import { formatDateTime } from '@/lib/format';
 import type { AdminCourseInfo, AdminCoursePage, AdminLesson } from '@/types';
 import { AlertTriangle, ArrowLeft, ExternalLink } from 'lucide-react';
 import { useLocale } from 'next-intl';
@@ -265,6 +266,42 @@ export default function CourseEditor({
           </div>
 
           <div hidden={menu !== 'page'}>
+            {autosave.otherBackups.length > 0 && (
+              <section
+                aria-label="다른 창의 저장되지 않은 수정본"
+                className="mb-4 rounded-xl border border-gold-deep/40 bg-ivory p-4 text-sm text-brown"
+              >
+                <p className="font-semibold mb-1">
+                  다른 창에서 저장되지 못한 수정본이 {autosave.otherBackups.length}개 있습니다.
+                </p>
+                <p className="text-xs text-brown-medium mb-3">
+                  지금 화면을 먼저 저장한 뒤 바꾸므로, 바꿔도 지금 내용은 사라지지 않습니다.
+                </p>
+                <ul className="space-y-2">
+                  {autosave.otherBackups.map((b) => (
+                    <li key={b.key} className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-brown-medium">
+                        {formatDateTime(new Date(b.savedAt).toISOString(), 'ko')}에 남긴 수정본
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void autosave.applyOtherBackup(b.key)}
+                        className="min-h-11 px-3 rounded-lg border border-brown-light bg-white text-xs font-bold hover:border-terracotta cursor-pointer"
+                      >
+                        이 수정본으로 바꾸기
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => autosave.discardOtherBackup(b.key)}
+                        className="min-h-11 px-3 rounded-lg text-xs font-bold text-brown-medium hover:text-terracotta-deep cursor-pointer"
+                      >
+                        버리기
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <PageSectionsEditor
               courseId={course.id}
               page={page}
