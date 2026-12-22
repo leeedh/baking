@@ -1,5 +1,5 @@
 import { assertSameOrigin } from '@/lib/api/origin';
-import { problem } from '@/lib/api/problem';
+import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import {
   COURSE_IMAGE_BUCKET,
@@ -59,7 +59,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const admin = createAdminClient();
-  const { data: course } = await admin.from('courses').select('id').eq('id', id).maybeSingle();
+  const { data: course, error: lookupError } = await admin
+    .from('courses')
+    .select('id')
+    .eq('id', id)
+    .maybeSingle();
+  // 조회 실패(일시적 DB 장애)를 '없는 클래스'(404)로 답하면 운영자가 엉뚱한 원인을 찾는다.
+  if (lookupError) {
+    return problemWithCause(
+      500,
+      'upload-failed',
+      'Course lookup failed',
+      '클래스 정보를 확인하지 못해 업로드하지 않았습니다. 잠시 후 다시 시도해 주세요.',
+      lookupError,
+    );
+  }
   if (!course) {
     return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
   }

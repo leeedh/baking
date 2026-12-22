@@ -3,6 +3,7 @@ import {
   decideDraftRestore,
   draftBackupKey,
   draftBackupPrefix,
+  needsSnapshot,
   parseDraftBackup,
   planRestore,
 } from './draft-backup';
@@ -115,5 +116,17 @@ describe('parseDraftBackup', () => {
   it('세션이나 시각이 없는 옛 형식 백업은 버린다', () => {
     expect(parseDraftBackup(JSON.stringify({ body: '{}', base: T1 }))).toBeNull();
     expect(parseDraftBackup(JSON.stringify({ body: '{}', base: T1, session: ME }))).toBeNull();
+  });
+});
+
+describe('needsSnapshot', () => {
+  it('바꾸기 전 지금 화면을 남긴다 — 서버 초안 한 행은 바꾼 사본이 곧 덮는다', () => {
+    expect(needsSnapshot('{"a":1}', '{"b":2}', [])).toBe(true);
+  });
+  it('같은 본문의 사본이 이미 브라우저에 있으면 또 남기지 않는다', () => {
+    expect(needsSnapshot('{"a":1}', '{"b":2}', ['{"a":1}'])).toBe(false);
+  });
+  it('바꿀 대상과 지금 화면이 같으면 남길 필요가 없다', () => {
+    expect(needsSnapshot('{"a":1}', '{"a":1}', [])).toBe(false);
   });
 });

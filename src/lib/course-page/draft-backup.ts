@@ -87,6 +87,15 @@ export function decideDraftRestore(
   return sameBase || writtenBySameTab ? 'restore' : 'discard-stale';
 }
 
+/**
+ * 다른 사본으로 바꾸기 전에 지금 화면을 별도 사본으로 남겨야 하는가.
+ * 서버 초안은 한 행뿐이라 바꾼 사본이 자동저장되면 지금 화면은 서버에서도 사라진다 — 같은 본문의
+ * 사본이 이미 브라우저에 있거나(복구해 온 백업이 아직 남은 경우) 바꿀 대상과 같으면 남기지 않는다.
+ */
+export function needsSnapshot(outgoing: string, target: string, existing: string[]): boolean {
+  return outgoing !== target && !existing.includes(outgoing);
+}
+
 /** `stale`: 지금 서버 초안보다 앞선 초안에서 출발했다(그 뒤 다른 창이 저장했다). */
 export type BackupEntry = { key: string; backup: DraftBackup; stale: boolean };
 
