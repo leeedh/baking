@@ -1,7 +1,10 @@
+import { routing } from '@/i18n/routing';
 import { SECTION_LABELS } from '@/lib/course-page/labels';
 import type { CoursePage } from '@/lib/course-page/schema';
 import type { PageStatus } from '@/lib/course-page/status';
-import { hasContent } from '@/lib/course-page/view';
+import { toSectionViews } from '@/lib/course-page/view';
+
+const LOCALE_LABEL: Record<string, string> = { ko: '한국어', en: '영어' };
 
 /** 편집기 왼쪽 메뉴. 공개 전 확인 항목이 어느 메뉴에서 고칠 것인지 가리킨다. */
 export type EditorMenu = 'info' | 'page' | 'curriculum' | 'price' | 'publish';
@@ -46,9 +49,22 @@ export function courseBlockers({ course, lessons, page, pageStatus }: BlockerInp
     push('미리보기로 공개된 차시가 없습니다.', 'curriculum');
   }
 
-  const empty = page.sections.filter((s) => !s.hidden && !hasContent(s));
-  for (const s of empty) {
-    push(`‘${SECTION_LABELS[s.type]}’ 섹션이 비어 있어 공개 화면에 나오지 않습니다.`, 'page');
+  // 공개 화면과 같은 판정(로케일을 고른 뒤의 내용)으로 본다 — 한국어가 비어도 영어 내용이 있으면
+  // 영어 화면에는 나온다. 어느 화면에도 안 나오는지, 일부 언어에서만 빠지는지를 구분해 알린다.
+  const shown = new Map(
+    routing.locales.map((l) => [l, new Set(toSectionViews(page, l).map((v) => v.type))]),
+  );
+  for (const s of page.sections) {
+    if (s.hidden) continue;
+    const missing = routing.locales.filter((l) => !shown.get(l)?.has(s.type));
+    if (missing.length === 0) continue;
+    const label = SECTION_LABELS[s.type];
+    if (missing.length === routing.locales.length) {
+      push(`‘${label}’ 섹션이 비어 있어 공개 화면에 나오지 않습니다.`, 'page');
+    } else {
+      const names = missing.map((l) => LOCALE_LABEL[l] ?? l).join('·');
+      push(`‘${label}’ 섹션에 ${names} 내용이 없어 ${names} 화면에는 나오지 않습니다.`, 'page');
+    }
   }
   if (pageStatus === 'none') {
     push('상세페이지를 아직 게시하지 않았습니다. 공개 화면에는 기본 소개만 보입니다.', 'page');

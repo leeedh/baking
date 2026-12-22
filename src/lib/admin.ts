@@ -172,7 +172,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       .select('id, lesson_id, title, size_bytes, lessons!inner(course_id)')
       .eq('lessons.course_id', courseId)
       .order('created_at', { ascending: true }),
-    getCoursePageRows(admin, courseId),
+    getCoursePageRows(courseId),
   ]);
 
   // 자료를 차시별로 묶는다(운영자 화면은 ko 표기 기준).
@@ -232,7 +232,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
 /**
  * 상세페이지 초안·게시 상태. 편집 대상은 초안 → 공개본 → 기본 템플릿 순으로 고른다
  *
- * 초안은 **운영자 본인 세션**으로 읽는다 — 페이지의 role 가드에 더해 `course_page_drafts`의
+ * 초안·공개본은 **운영자 본인 세션**으로 읽는다 — 페이지의 role 가드에 더해 `course_page_drafts`의
  * 관리자 SELECT 정책이 조회 시점에 한 번 더 막는다(가드 통과 뒤 권한이 회수된 경우).
  * service_role로 바꾸지 말 것(작성본 미리보기 `getCoursePreview`와 같은 이중 방어).
  *
@@ -241,10 +241,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
  * 형식이 어긋난 jsonb는 버리고 다음 후보로 넘어간다 — 편집기가 열리지 않는 것보다
  * 템플릿에서 다시 시작하는 편이 낫다. 단 **조회 실패**는 대체하지 않고 던진다.
  */
-async function getCoursePageRows(
-  admin: ReturnType<typeof createAdminClient>,
-  courseId: string,
-): Promise<AdminCourseEditorData['page']> {
+async function getCoursePageRows(courseId: string): Promise<AdminCourseEditorData['page']> {
   const session = await createClient();
   const [draftRes, publishedRes] = await Promise.all([
     session
@@ -252,7 +249,7 @@ async function getCoursePageRows(
       .select('sections, updated_at, editor_session')
       .eq('course_id', courseId)
       .maybeSingle(),
-    admin
+    session
       .from('courses')
       .select('page_sections, page_published_at')
       .eq('id', courseId)

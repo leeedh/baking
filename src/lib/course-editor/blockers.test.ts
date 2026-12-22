@@ -56,6 +56,17 @@ describe('공개 전 확인 목록', () => {
     expect(courseBlockers(base)).toEqual([]);
   });
 
+  it('영어 내용만 있는 섹션은 한국어 화면에서만 빠진다고 알린다', () => {
+    const base = input();
+    const faq = base.page.sections.find((s) => s.type === 'faq');
+    if (faq?.type === 'faq')
+      faq.items = [{ q: { ko: '', en: 'Oven?' }, a: { ko: '', en: 'Any.' } }];
+    const result = courseBlockers(base);
+    expect(result).toHaveLength(1);
+    expect(result[0].message).toContain('한국어 화면');
+    expect(result[0].message).not.toContain('비어 있어');
+  });
+
   it('한 번도 게시하지 않았으면 알린다', () => {
     const result = courseBlockers(input({ pageStatus: 'none' }));
     expect(result).toHaveLength(1);

@@ -11,10 +11,16 @@ describe('상세페이지 게시 상태', () => {
     expect(pageStatus('2026-12-21T02:00:00Z', '2026-12-21T01:00:00Z')).toBe('pending');
   });
 
-  it('게시 시점이 초안보다 같거나 나중이면 synced', () => {
-    expect(pageStatus('2026-12-21T01:00:00Z', '2026-12-21T01:00:00Z')).toBe('synced');
-    expect(pageStatus('2026-12-21T01:00:00Z', '2026-12-21T02:00:00Z')).toBe('synced');
+  it('게시 시각이 초안 시각과 같을 때만 synced', () => {
+    expect(pageStatus('2026-12-21T01:00:00Z', '2026-12-21T01:00:00.000000+00:00')).toBe('synced');
     expect(pageStatus(null, '2026-12-21T02:00:00Z')).toBe('synced');
+  });
+
+  it('다른 탭이 더 새 초안을 게시했으면 behind(이 화면의 내용은 게시된 것이 아니다)', () => {
+    expect(pageStatus('2026-12-21T01:00:00Z', '2026-12-21T02:00:00Z')).toBe('behind');
+    expect(pageStatus('2026-12-21T05:00:00.123456+00:00', '2026-12-21T05:00:00.123457+00:00')).toBe(
+      'behind',
+    );
   });
 
   it('시각을 읽을 수 없으면 게시를 권하는 쪽(pending)으로 기운다', () => {

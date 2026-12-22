@@ -164,13 +164,21 @@ export default function CourseEditor({
                 'px-2 py-0.5 rounded-full font-bold',
                 status === 'none'
                   ? 'bg-brown-light text-brown-medium'
-                  : pagePending
-                    ? 'bg-gold/15 text-gold-deep'
-                    : 'bg-emerald-50 text-emerald-800',
+                  : status === 'behind'
+                    ? 'bg-terracotta/10 text-terracotta-deep'
+                    : pagePending
+                      ? 'bg-gold/15 text-gold-deep'
+                      : 'bg-emerald-50 text-emerald-800',
               )}
             >
               상세페이지{' '}
-              {status === 'none' ? '게시 전' : pagePending ? '게시 안 된 수정 있음' : '게시됨'}
+              {status === 'none'
+                ? '게시 전'
+                : status === 'behind'
+                  ? '다른 창에서 더 새 버전이 게시됨 — 새로고침해 주세요'
+                  : pagePending
+                    ? '게시 안 된 수정 있음'
+                    : '게시됨'}
             </span>
             <span className="text-brown-medium" aria-live="polite">
               {SAVE_LABEL[autosave.state]}
