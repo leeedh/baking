@@ -266,6 +266,30 @@ type PublicCourseDetail = Pick<CourseDetail, 'course' | 'courseId' | 'chapters' 
  * 상단 getCourseSummary와 쿼리가 겹치지만 일부러 인라인했다 — `unstable_cache` 중첩은
  * 보장되지 않는다.
  */
+/** 상세의 후기 조회 열 — 공개 상세와 작성본 미리보기가 같은 모양을 쓴다. */
+const REVIEW_COLUMNS = 'id, rating, content, created_at, profiles(display_name, avatar_url)';
+/** 무한 증가 방지용 상한 — UI 페이지네이션이 아니라 응답 크기 백스톱이다(코드리뷰 M-13). */
+const REVIEW_LIMIT = 50;
+
+function toReviewItems(rows: unknown): ReviewItem[] {
+  return (
+    (rows ?? []) as Array<{
+      id: string;
+      rating: number;
+      content: string | null;
+      created_at: string | null;
+      profiles: { display_name: string | null; avatar_url: string | null } | null;
+    }>
+  ).map((r) => ({
+    id: r.id,
+    userName: r.profiles?.display_name ?? '수강생',
+    avatar: r.profiles?.avatar_url ?? DEFAULT_AVATAR,
+    rating: r.rating,
+    date: formatReviewDate(r.created_at),
+    content: r.content ?? '',
+  }));
+}
+
 const getPublicCourseDetail = unstable_cache(
   async (slug: string, locale: string): Promise<PublicCourseDetail | null> => {
     const supabase = createPublicClient();
@@ -289,12 +313,11 @@ const getPublicCourseDetail = unstable_cache(
         .order('order_index', { ascending: true }),
       supabase
         .from('reviews')
-        .select('id, rating, content, created_at, profiles(display_name, avatar_url)')
+        .select(REVIEW_COLUMNS)
         .eq('course_id', courseId)
         .order('created_at', { ascending: false })
-        // 무한 증가 방지용 상한 — UI 페이지네이션이 아니라 응답 크기 백스톱이다(코드리뷰 M-13).
         // 평균 평점·후기 수는 course_catalog 뷰가 집계하므로 이 상한에 영향받지 않는다.
-        .limit(50),
+        .limit(REVIEW_LIMIT),
     ]);
 
     const chapters = buildDetailChapters(
@@ -302,22 +325,7 @@ const getPublicCourseDetail = unstable_cache(
       locale,
     );
 
-    const reviews: ReviewItem[] = (
-      (unwrap(reviewsRes, '후기') ?? []) as unknown as Array<{
-        id: string;
-        rating: number;
-        content: string | null;
-        created_at: string | null;
-        profiles: { display_name: string | null; avatar_url: string | null } | null;
-      }>
-    ).map((r) => ({
-      id: r.id,
-      userName: r.profiles?.display_name ?? '수강생',
-      avatar: r.profiles?.avatar_url ?? DEFAULT_AVATAR,
-      rating: r.rating,
-      date: formatReviewDate(r.created_at),
-      content: r.content ?? '',
-    }));
+    const reviews = toReviewItems(unwrap(reviewsRes, '후기'));
 
     return {
       course: toClassItem(row as CatalogRow, locale),
@@ -397,7 +405,9 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
  * 운영자 본인 세션(쿠키 클라이언트)으로 읽는다 — 미게시 클래스·차시·초안은 관리자 RLS
  * 정책만 허용하므로, 화면의 role 가드와 조회 시점의 RLS가 이중으로 막는다. 캐시하지 않는다 — 초안은 운영자 한 사람의 작업물이고,
  * 저장할 때마다 달라진다. course_catalog 뷰는 게시된 클래스만 담아서 courses를 직접 읽는다.
- * 평점·수강생 수·후기는 미리보기에 필요 없어 0/빈 값으로 둔다.
+ * 평점·후기 수·수강생 수는 공개 화면과 같은 집계(course_catalog)를, 후기는 같은 목록을 실어
+ * 대표 요약·후기 영역이 수강생 화면과 같게 보이게 한다 — 0으로 두면 실제 수치처럼 그려진다.
+ * 게시되지 않은 클래스는 뷰에 행이 없어 0이다(공개된 적이 없으니 실제로도 집계가 없다).
  */
 export async function getCoursePreview(
   courseId: string,
@@ -408,7 +418,7 @@ export async function getCoursePreview(
   // 운영자 **본인 세션**으로 읽는다 — 화면의 role 확인 뒤 권한이 회수돼도 조회 시점의 RLS
   // (관리자 정책)가 다시 막는다. service_role로 읽으면 앞선 확인이 유일한 관문이 된다.
   const admin = await createClient();
-  const [courseRes, lessonsRes, draftRes] = await Promise.all([
+  const [courseRes, lessonsRes, draftRes, statsRes, reviewsRes] = await Promise.all([
     admin
       .from('courses')
       .select(
@@ -428,6 +438,17 @@ export async function getCoursePreview(
       .select('sections, updated_at')
       .eq('course_id', courseId)
       .maybeSingle(),
+    admin
+      .from('course_catalog')
+      .select('rating, review_count, students_count')
+      .eq('id', courseId)
+      .maybeSingle(),
+    admin
+      .from('reviews')
+      .select(REVIEW_COLUMNS)
+      .eq('course_id', courseId)
+      .order('created_at', { ascending: false })
+      .limit(REVIEW_LIMIT),
   ]);
 
   // 조회 실패를 "초안 없음"·"빈 커리큘럼"으로 삼키면 운영자가 낡거나 빠진 내용을
@@ -436,15 +457,17 @@ export async function getCoursePreview(
   if (!course) return null;
   const lessons = (unwrap(lessonsRes, '미리보기 차시') ?? []) as DetailLessonRow[];
   const draftRow = unwrap(draftRes, '미리보기 초안');
+  const stats = unwrap(statsRes, '미리보기 집계');
+  const reviews = toReviewItems(unwrap(reviewsRes, '미리보기 후기'));
 
   // 초안 → 공개본 순. 둘 다 없으면 게시 전 공개 화면과 같은 폴백(null)이다.
   const page = parseCoursePage(draftRow?.sections) ?? parseCoursePage(course.page_sections);
 
   const row: CatalogRow = {
     ...course,
-    rating: 0,
-    review_count: 0,
-    students_count: 0,
+    rating: stats?.rating ?? 0,
+    review_count: stats?.review_count ?? 0,
+    students_count: stats?.students_count ?? 0,
     duration_sec: lessons.reduce((sum, l) => sum + (l.duration_sec ?? 0), 0),
     lesson_count: lessons.length,
   };
@@ -453,7 +476,7 @@ export async function getCoursePreview(
     course: toClassItem(row, locale),
     courseId: course.id,
     chapters: buildDetailChapters(lessons, locale),
-    reviews: [],
+    reviews,
     pageSections: page ? toSectionViews(page, locale) : null,
     // 미리보기가 편집기가 확인한 버전과 같은 초안인지 대조하는 데 쓴다.
     draftUpdatedAt: draftRow?.updated_at ?? null,

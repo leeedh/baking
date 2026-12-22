@@ -85,15 +85,25 @@ export default function CurriculumBoard({
 }: {
   courseId: string;
   lessons: AdminLesson[];
-  onError: (message: string) => void;
+  /** null이면 지난 오류를 지운다(배치 저장·삭제를 다시 시도해 성공했을 때). */
+  onError: (message: string | null) => void;
 }) {
   const router = useRouter();
   const { busy, error: mutationError, runMutation } = useAdminMutation();
 
   // 이 보드의 쓰기(배치 저장·삭제)는 훅의 인라인 오류 자리가 없다 — 오류 표시는 편집기 상단
   // 한 곳뿐이므로 위로 올린다. 안 올리면 배치 저장이 실패해도 낙관적 화면만 남아 조용히 어긋난다.
+  // 다시 시도해 성공하면 훅의 오류가 비워진다 — 그것도 위로 올려 지난 실패가 남지 않게 한다.
+  // 첫 렌더(오류 없음)에는 올리지 않는다 — 다른 경로(동기화·차시 생성)가 남긴 오류를 지우지 않게.
+  const hadMutationError = useRef(false);
   useEffect(() => {
-    if (mutationError) onError(mutationError);
+    if (mutationError) {
+      hadMutationError.current = true;
+      onError(mutationError);
+    } else if (hadMutationError.current) {
+      hadMutationError.current = false;
+      onError(null);
+    }
   }, [mutationError, onError]);
 
   const byId = useMemo(() => new Map(lessons.map((l) => [l.id, l])), [lessons]);

@@ -78,7 +78,7 @@ export default function CourseEditor({
 
   const [boardError, setBoardError] = useState<string | null>(null);
   // 보드가 effect에서 부르므로 신원이 고정돼야 한다(매 렌더 새 함수면 effect가 매번 돈다).
-  const handleBoardError = useCallback((message: string) => setBoardError(message), []);
+  const handleBoardError = useCallback((message: string | null) => setBoardError(message), []);
 
   const published = course.status === 'published';
   const status = pageStatus(autosave.draftUpdatedAt, initialPage.publishedAt);

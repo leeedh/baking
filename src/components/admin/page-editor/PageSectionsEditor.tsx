@@ -84,6 +84,10 @@ export default function PageSectionsEditor({
     },
     [onUploadsChange],
   );
+  // 기술 섹션 사진의 마지막 조작 번호. 섹션을 바꾸면 SkillsFields가 다시 마운트돼 busy가 풀리므로
+  // 업로드가 겹칠 수 있다 — 리마운트 경계 위에 두고, 더 새 조작(다른 업로드·사진 빼기)이 있으면
+  // 늦게 끝난 옛 업로드 결과를 버린다.
+  const skillsPhotoOp = useRef(0);
   const [selected, setSelected] = useState<SectionType>('gallery');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
 
@@ -204,6 +208,7 @@ export default function PageSectionsEditor({
               replaceSections((ss) => ss.map((x) => (x.type === current.type ? { ...x, tone } : x)))
             }
             patch={patch}
+            skillsPhotoOp={skillsPhotoOp}
           />
         </div>
 
@@ -277,11 +282,13 @@ function SectionSettings({
   section,
   onTone,
   patch,
+  skillsPhotoOp,
 }: {
   courseId: string;
   section: PageSection;
   onTone: (tone: Tone) => void;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
+  skillsPhotoOp: { current: number };
 }) {
   const variants: readonly string[] =
     section.type in VARIANTS ? VARIANTS[section.type as keyof typeof VARIANTS] : [];
@@ -357,7 +364,7 @@ function SectionSettings({
         <GalleryFields courseId={courseId} section={section} patch={patch} />
       )}
       {section.type === 'skills' && (
-        <SkillsFields courseId={courseId} section={section} patch={patch} />
+        <SkillsFields courseId={courseId} section={section} patch={patch} photoOp={skillsPhotoOp} />
       )}
       {section.type === 'audience' && (
         <TextList
@@ -589,10 +596,12 @@ function SkillsFields({
   courseId,
   section,
   patch,
+  photoOp,
 }: {
   courseId: string;
   section: SectionOf<'skills'>;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
+  photoOp: { current: number };
 }) {
   const { busy, error, upload } = usePhotoUpload(courseId);
   const setItem = (i: number, key: 'name' | 'desc', value: string) =>
@@ -619,7 +628,10 @@ function SkillsFields({
                   type="button"
                   className={ICON_BTN}
                   aria-label="사진 빼기"
-                  onClick={() => patch('skills', (s) => ({ ...s, photoUrl: null }))}
+                  onClick={() => {
+                    photoOp.current += 1;
+                    patch('skills', (s) => ({ ...s, photoUrl: null }));
+                  }}
                 >
                   <Trash2 size={14} aria-hidden />
                 </button>
@@ -629,8 +641,13 @@ function SkillsFields({
               busy={busy}
               label={section.photoUrl ? '사진 바꾸기' : '사진 올리기'}
               onFiles={async ([file]) => {
+                photoOp.current += 1;
+                const op = photoOp.current;
                 const url = await upload(file);
-                if (url) patch('skills', (s) => ({ ...s, photoUrl: url }));
+                // 그 사이 다른 사진을 골랐거나 뺐다면 이 결과는 낡았다.
+                if (url && photoOp.current === op) {
+                  patch('skills', (s) => ({ ...s, photoUrl: url }));
+                }
               }}
             />
           </div>
