@@ -827,7 +827,7 @@ export type Database = {
         Returns: Json
       }
       publish_course_page: {
-        Args: { p_course_id: string; p_expected: string }
+        Args: { p_course_id: string; p_expected: string; p_public: Json }
         Returns: Json
       }
       save_course_page_draft: {

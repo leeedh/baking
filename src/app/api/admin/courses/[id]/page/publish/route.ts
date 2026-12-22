@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
 import { DraftRevisionSchema, pageImagesBelongTo, parseCoursePage } from '@/lib/course-page/schema';
 import { sameRevision } from '@/lib/course-page/status';
+import { publicSnapshot } from '@/lib/course-page/view';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
@@ -101,10 +102,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // 함수에는 **편집기가 보낸 버전 문자열을 그대로** 넘겨 DB가 timestamptz(마이크로초)로 비교하게
   // 한다. 위의 sameRevision도 마이크로초로 보지만, 최종 판정을 DB에 두면 편집기가 확인한 초안,
   // 여기서 검증한 초안, 함수가 복사하는 초안이 모두 같은 버전임이 보장된다(그 사이 저장이 끼면
-  // stale). 저장 라우트가 Zod를 거친 값만 쓰므로 원본 jsonb를 복사해도 된다.
+  // stale). 공개본은 숨긴 섹션의 내용을 비운 사본이다(공개 열이라 숨긴 글·사진이 새지 않게).
+  // 사본은 위에서 읽은 버전으로 만들었고, 함수가 같은 버전일 때만 쓰므로 어긋날 수 없다.
   const { data, error } = await admin.rpc('publish_course_page', {
     p_course_id: id,
     p_expected: body.data.expectedUpdatedAt,
+    p_public: publicSnapshot(page),
   });
   if (error || !data) {
     return problemWithCause(

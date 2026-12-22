@@ -2,7 +2,7 @@
 
 import { useToast } from '@/components/ui/Toast';
 import { readError } from '@/lib/api/read-error';
-import { canSkipSave, isSettledOnLeave } from '@/lib/course-page/autosave-policy';
+import { canSkipSave, coversCurrent, isSettledOnLeave } from '@/lib/course-page/autosave-policy';
 import {
   draftBackupKey,
   draftBackupPrefix,
@@ -19,6 +19,8 @@ export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 const DEBOUNCE_MS = 1000;
 /** 브라우저의 keepalive 본문 한도(64KiB)보다 여유 있게. 넘으면 보내 봐야 실패한다. */
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
+/** flush가 '화면 = 확인된 저장본'을 맞추려고 다시 저장하는 최대 횟수. */
+const FLUSH_MAX_ATTEMPTS = 3;
 
 /** 이 클래스의 백업 키·원문 전부(탭별로 따로 저장돼 있다). */
 function listBackups(courseId: string): Array<{ key: string; raw: string | null }> {
@@ -137,6 +139,7 @@ export function useAutosave(
   page: CoursePage,
   initialUpdatedAt: string | null,
   initialSession: string | null,
+  initialInvalid: boolean,
   onRestore: (page: CoursePage) => void,
 ) {
   const toast = useToast();
@@ -155,7 +158,8 @@ export function useAutosave(
   const ackUpdatedAt = useRef(initialUpdatedAt);
   const ackSeq = useRef(0);
   // 서버에 초안 행이 있는가. 내용이 같아도 행이 없으면 저장해야 게시가 복사할 대상이 생긴다.
-  const persisted = useRef(initialUpdatedAt !== null);
+  // 깨진 초안 대신 연 내용은 행이 있어도 아직 서버에 없다 — 저장해야 게시할 수 있다.
+  const persisted = useRef(initialUpdatedAt !== null && !initialInvalid);
   // 떠나면서 보낸(응답 대기 중인) 본문 — pagehide 뒤 언마운트가 같은 본문을 또 보내지 않게.
   const leavingJson = useRef<string | null>(null);
   // 진행 중인 일반 저장의 본문. 확인된 저장본과 다른 내용이 아직 서버로 가는 중일 수 있다.
@@ -268,6 +272,14 @@ export function useAutosave(
     }, DEBOUNCE_MS);
   }, [save]);
   scheduleRef.current = schedule;
+
+  // 깨진 초안 대신 연 내용은 손대지 않아도 저장해 둔다 — 행을 고쳐야 게시·미리보기가 맞다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회
+  useEffect(() => {
+    if (!initialInvalid) return;
+    setState('dirty');
+    schedule();
+  }, [courseId]);
 
   // 변경 감지 → 디바운스 저장.
   useEffect(() => {
@@ -445,12 +457,27 @@ export function useAutosave(
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [state]);
 
+  /**
+   * 게시·미리보기 직전의 저장. 돌려주는 버전이 **지금 화면 그대로의 본문**이어야 한다 — 저장을
+   * 기다리는 동안 고친 내용이 있으면 그 저장 응답의 버전은 옛 본문의 것이다. 그래서 화면과 확인된
+   * 저장본이 같아질 때까지 다시 저장한다. 계속 고치는 중이라 끝내 맞지 않으면 null(실패)이다.
+   */
   const flush = useCallback(async (): Promise<string | null> => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-      timer.current = null;
+    for (let attempt = 0; attempt < FLUSH_MAX_ATTEMPTS; attempt++) {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      const revision = await save();
+      if (!revision) return null;
+      if (coversCurrent(JSON.stringify(latest.current), savedJson.current, uncertain.current)) {
+        return revision;
+      }
     }
-    return save();
+    setError(
+      '저장하는 동안 내용이 계속 바뀌어 마치지 못했습니다. 잠시 손을 뗀 뒤 다시 시도해 주세요.',
+    );
+    return null;
   }, [save]);
 
   return {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSkipSave, isSettledOnLeave } from './autosave-policy';
+import { canSkipSave, coversCurrent, isSettledOnLeave } from './autosave-policy';
 
 const base = { current: 'A', saved: 'A', persisted: true, uncertain: false };
 
@@ -27,5 +27,17 @@ describe('isSettledOnLeave', () => {
     expect(isSettledOnLeave({ ...base, inflight: true })).toBe(false);
     expect(isSettledOnLeave({ ...base, inflight: false, uncertain: true })).toBe(false);
     expect(isSettledOnLeave({ ...base, current: 'B', inflight: false })).toBe(false);
+  });
+});
+
+describe('coversCurrent', () => {
+  it('저장 응답을 기다리는 동안 고쳤다면 그 버전은 지금 화면을 대표하지 않는다', () => {
+    expect(coversCurrent('{"b":2}', '{"a":1}', false)).toBe(false);
+  });
+  it('화면이 확인된 저장본과 같으면 그 버전을 게시·미리보기에 쓴다', () => {
+    expect(coversCurrent('{"a":1}', '{"a":1}', false)).toBe(true);
+  });
+  it('마지막 저장이 불확실하면 대표하지 않는다', () => {
+    expect(coversCurrent('{"a":1}', '{"a":1}', true)).toBe(false);
   });
 });

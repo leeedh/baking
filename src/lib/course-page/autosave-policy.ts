@@ -25,3 +25,11 @@ export function canSkipSave(s: SyncSnapshot): boolean {
 export function isSettledOnLeave(s: SyncSnapshot & { inflight: boolean }): boolean {
   return s.current === s.saved && !s.inflight && !s.uncertain;
 }
+
+/**
+ * flush가 돌려준 버전이 지금 화면을 대표하는가 — 화면이 확인된 저장본과 같고, 마지막 저장의
+ * 결과가 불확실하지 않을 때만. 저장을 기다리는 동안 고쳤다면 그 버전은 옛 본문의 것이다.
+ */
+export function coversCurrent(current: string, saved: string, uncertain: boolean): boolean {
+  return current === saved && !uncertain;
+}

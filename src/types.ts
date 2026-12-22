@@ -219,6 +219,11 @@ export interface AdminCoursePage {
   draftUpdatedAt: string | null;
   /** 초안을 마지막으로 쓴 편집 세션(탭). 브라우저 백업 복구 판정에 쓴다. */
   draftSession: string | null;
+  /**
+   * 초안 행은 있는데 형식이 깨져 공개본·템플릿으로 대신 열었다. 화면 내용이 서버 초안과
+   * 다르므로 저장된 것으로 보면 안 된다(그대로 게시하면 깨진 행을 검증하다 422가 난다).
+   */
+  draftInvalid: boolean;
   /** 마지막 게시 시각(없으면 한 번도 게시하지 않았다). */
   publishedAt: string | null;
 }

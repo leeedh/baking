@@ -266,6 +266,7 @@ async function getCoursePageRows(
     // 함수가 "초안을 못 본 탭"으로 판정해 409만 계속 낸다(덮어써서 고칠 길이 막힌다).
     draftUpdatedAt: draftRow?.updated_at ?? null,
     draftSession: draftRow?.editor_session ?? null,
+    draftInvalid: draftRow != null && draft === null,
     publishedAt: publishedRow?.page_published_at ?? null,
   };
 }

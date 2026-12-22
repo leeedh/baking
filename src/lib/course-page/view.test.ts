@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultCoursePage } from './defaults';
-import { hasContent, toSectionViews } from './view';
+import { parseCoursePage } from './schema';
+import { hasContent, publicSnapshot, toSectionViews } from './view';
 
 describe('상세페이지 화면 매핑', () => {
   it('빈 템플릿은 자동 섹션(hero·curriculum)만 남는다', () => {
@@ -74,5 +75,42 @@ describe('로케일별 내용 판정', () => {
     const f = p.sections[6];
     if (f.type === 'faq') f.items = [{ q: { ko: '', en: '' }, a: { ko: '', en: '' } }];
     expect(toSectionViews(p, 'en').map((s) => s.type)).toEqual(['hero', 'curriculum']);
+  });
+});
+
+describe('게시 공개본', () => {
+  const filled = () => {
+    const page = defaultCoursePage();
+    page.sections = page.sections.map((s) => {
+      if (s.type === 'gallery') {
+        return {
+          ...s,
+          hidden: true,
+          tone: 'dark',
+          photos: [{ url: 'https://x/secret.jpg', alt: { ko: '비밀' }, caption: { ko: '' } }],
+        };
+      }
+      if (s.type === 'faq') {
+        return { ...s, items: [{ q: { ko: '질문' }, a: { ko: '답' } }] };
+      }
+      return s;
+    }) as typeof page.sections;
+    return page;
+  };
+
+  it('숨긴 섹션의 글·사진 주소를 공개본에 남기지 않는다', () => {
+    const snap = publicSnapshot(filled());
+    expect(JSON.stringify(snap)).not.toContain('secret.jpg');
+    const gallery = snap.sections.find((s) => s.type === 'gallery');
+    expect(gallery).toMatchObject({ hidden: true, tone: 'dark', photos: [] });
+  });
+
+  it('보이는 섹션은 그대로 두고 스키마도 통과한다', () => {
+    const snap = publicSnapshot(filled());
+    expect(snap.sections.find((s) => s.type === 'faq')).toMatchObject({
+      items: [{ q: { ko: '질문' } }],
+    });
+    expect(snap.sections.map((s) => s.type)).toEqual(filled().sections.map((s) => s.type));
+    expect(parseCoursePage(snap)).not.toBeNull();
   });
 });

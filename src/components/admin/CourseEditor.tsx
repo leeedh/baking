@@ -70,6 +70,7 @@ export default function CourseEditor({
     page,
     initialPage.draftUpdatedAt,
     initialPage.draftSession,
+    initialPage.draftInvalid,
     setPage,
   );
 

@@ -1,4 +1,5 @@
 import { pickLocale } from '@/lib/i18n-json';
+import { defaultCoursePage } from './defaults';
 import type { CoursePage, I18nText, PageSection, Tone } from './schema';
 
 /**
@@ -143,4 +144,24 @@ export function toSectionViews(page: CoursePage, locale: string): SectionView[] 
     .filter((s) => !s.hidden)
     .map((s) => toView(s, locale))
     .filter(viewHasContent);
+}
+
+/**
+ * 게시할 **공개본** — 숨긴 섹션의 내용을 비운 사본.
+ *
+ * 공개본(`courses.page_sections`)은 비로그인으로도 읽히는 열이다. 화면(`toSectionViews`)이 숨긴
+ * 섹션을 빼더라도 원본을 그대로 복사하면 숨긴 글·사진 주소가 공개 API 응답에 남는다. 그래서
+ * 숨긴 섹션은 같은 종류의 빈 섹션(기본 템플릿)으로 바꿔 넣는다 — 섹션 종류마다 하나씩이라는
+ * 스키마는 지키고 배경·숨김 여부만 남긴다. 원본은 초안 테이블(관리자만 읽는다)에 그대로 있다.
+ */
+export function publicSnapshot(page: CoursePage): CoursePage {
+  const blank = new Map(defaultCoursePage().sections.map((s) => [s.type, s]));
+  return {
+    ...page,
+    sections: page.sections.map((s): PageSection => {
+      if (!s.hidden) return s;
+      const empty = blank.get(s.type);
+      return empty ? ({ ...empty, tone: s.tone, hidden: true } as PageSection) : s;
+    }),
+  };
 }
