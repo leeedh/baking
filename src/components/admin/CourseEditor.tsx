@@ -210,6 +210,27 @@ export default function CourseEditor({
         </div>
       </header>
 
+      {autosave.replacePending && (
+        <section
+          aria-label="읽지 못한 초안"
+          className="mb-6 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-xs text-brown space-y-2"
+        >
+          <p className="font-bold">저장된 초안을 읽지 못했습니다.</p>
+          <p>
+            형식이 맞지 않는 초안이라 {initialPage.publishedAt ? '지금 공개본' : '기본 템플릿'}을
+            대신 열었습니다. 원래 초안은 서버에 그대로 남아 있고, 아래 버튼을 누르기 전에는 저장·
+            미리보기·게시하지 않습니다(고친 내용은 이 브라우저에만 백업됩니다).
+          </p>
+          <button
+            type="button"
+            onClick={autosave.confirmReplace}
+            className="min-h-11 px-4 rounded-lg bg-terracotta text-white font-bold hover:bg-terracotta-deep cursor-pointer"
+          >
+            이 내용으로 초안 바꾸기
+          </button>
+        </section>
+      )}
+
       {(error || boardError || autosave.error) && (
         <div
           role="alert"

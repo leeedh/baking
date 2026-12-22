@@ -191,6 +191,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     );
   }
 
+  // 행이 지워졌으니 캐시부터 무효화한다 — 아래 파일 정리는 개수 제한이 없어 함수 시간 한도를
+  // 넘길 수 있고, 그러면 삭제된 클래스가 카탈로그 캐시에 남는다. 정리는 그 뒤의 최선 노력이다.
+  revalidateTag(CATALOG_TAG);
+
   // 행 삭제가 확정된 뒤에만 파일을 치운다(실패해도 고아 파일이 남을 뿐 데이터는 일관적).
   if (materialPaths.length > 0) {
     await admin.storage.from('course-materials').remove(materialPaths);
@@ -227,8 +231,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       break;
     }
   }
-
-  revalidateTag(CATALOG_TAG);
 
   return new NextResponse(null, { status: 204 });
 }

@@ -160,6 +160,11 @@ export function useAutosave(
   // 서버에 초안 행이 있는가. 내용이 같아도 행이 없으면 저장해야 게시가 복사할 대상이 생긴다.
   // 깨진 초안 대신 연 내용은 행이 있어도 아직 서버에 없다 — 저장해야 게시할 수 있다.
   const persisted = useRef(initialUpdatedAt !== null && !initialInvalid);
+  // 깨진 초안 대신 대체 내용(공개본·기본 템플릿)을 열었다. 운영자가 바꾸기를 확인하기 전까지는
+  // 어떤 경로(자동저장·떠날 때·게시·미리보기)로도 서버 초안을 덮지 않는다 — 깨진 행에도 살릴
+  // 섹션이 남아 있을 수 있다. 화면의 수정은 브라우저 백업으로만 남긴다.
+  const awaitingReplace = useRef(initialInvalid);
+  const [replacePending, setReplacePending] = useState(initialInvalid);
   // 떠나면서 보낸(응답 대기 중인) 본문 — pagehide 뒤 언마운트가 같은 본문을 또 보내지 않게.
   const leavingJson = useRef<string | null>(null);
   // 진행 중인 일반 저장의 본문. 확인된 저장본과 다른 내용이 아직 서버로 가는 중일 수 있다.
@@ -218,6 +223,12 @@ export function useAutosave(
   const scheduleRef = useRef<() => void>(() => {});
 
   const saveNow = useCallback(async (): Promise<string | null> => {
+    if (awaitingReplace.current) {
+      setError(
+        '저장된 초안을 읽지 못해 대체 내용을 열었습니다. 위의 "이 내용으로 초안 바꾸기"를 눌러야 저장·미리보기·게시할 수 있습니다.',
+      );
+      return null;
+    }
     if (
       canSkipSave({
         current: JSON.stringify(latest.current),
@@ -266,6 +277,8 @@ export function useAutosave(
 
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
+    // 바꾸기 확인 전에는 자동저장을 걸지 않는다(상태만 '저장 안 됨'으로 남는다).
+    if (awaitingReplace.current) return;
     timer.current = setTimeout(() => {
       timer.current = null;
       void save();
@@ -273,13 +286,20 @@ export function useAutosave(
   }, [save]);
   scheduleRef.current = schedule;
 
-  // 깨진 초안 대신 연 내용은 손대지 않아도 저장해 둔다 — 행을 고쳐야 게시·미리보기가 맞다.
+  // 깨진 초안 대신 연 내용은 서버와 다르다 — '저장 안 됨'으로 표시하되 저장은 확인 뒤에 한다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회
   useEffect(() => {
-    if (!initialInvalid) return;
+    if (initialInvalid) setState('dirty');
+  }, [courseId]);
+
+  /** 운영자가 확인했다 — 지금 화면으로 깨진 초안을 바꾼다(다음 저장부터 서버에 쓴다). */
+  const confirmReplace = useCallback(() => {
+    awaitingReplace.current = false;
+    setReplacePending(false);
+    setError(null);
     setState('dirty');
     schedule();
-  }, [courseId]);
+  }, [schedule]);
 
   // 변경 감지 → 디바운스 저장.
   useEffect(() => {
@@ -312,6 +332,8 @@ export function useAutosave(
     if (current === leavingJson.current) return;
     // keepalive가 실패해도(64KiB 초과·네트워크) 다음에 열 때 복구할 수 있게 먼저 백업한다.
     writeBackup(ownKey, current, ackUpdatedAt.current, session.current as string);
+    // 깨진 초안을 바꾸기 전이면 서버에는 보내지 않는다 — 백업만 남긴다.
+    if (awaitingReplace.current) return;
     const { req, body } = nextRequest();
     // 한도를 넘으면 보내지 않는다 — 백업이 다음 방문에 복구한다.
     if (new TextEncoder().encode(JSON.stringify(req)).length > KEEPALIVE_MAX_BYTES) return;
@@ -489,5 +511,7 @@ export function useAutosave(
     otherBackups,
     applyOtherBackup,
     discardOtherBackup,
+    replacePending,
+    confirmReplace,
   };
 }

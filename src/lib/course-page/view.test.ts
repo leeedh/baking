@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defaultCoursePage } from './defaults';
 import { parseCoursePage } from './schema';
@@ -112,5 +114,20 @@ describe('게시 공개본', () => {
     });
     expect(snap.sections.map((s) => s.type)).toEqual(filled().sections.map((s) => s.type));
     expect(parseCoursePage(snap)).not.toBeNull();
+  });
+});
+
+describe('공개본 백필 마이그레이션', () => {
+  it('SQL의 빈 템플릿이 defaultCoursePage()와 같다(publicSnapshot과 같은 규칙)', () => {
+    const sql = readFileSync(
+      join(
+        process.cwd(),
+        'supabase/migrations/20261222062500_course_page_public_snapshot_backfill.sql',
+      ),
+      'utf8',
+    );
+    const match = sql.match(/BLANK_TEMPLATE_START\s*'([^']+)'::jsonb\s*-- BLANK_TEMPLATE_END/);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(match?.[1] ?? 'null')).toEqual(defaultCoursePage());
   });
 });
