@@ -4,6 +4,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useAdminMutation } from '@/hooks/useAdminMutation';
 import { useVideoUpload } from '@/hooks/useVideoUpload';
 import { readError } from '@/lib/api/read-error';
+import { randomId } from '@/lib/random-id';
 import type { AdminLesson } from '@/types';
 import {
   DndContext,
@@ -71,7 +72,9 @@ function derive(lessons: AdminLesson[]): Chapter[] {
 /** 서버에서 다시 그릴 때, 아직 차시가 없어 저장되지 않은 챕터(클라이언트 전용)를 지킨다. */
 function keepEmptyChapters(next: Chapter[], prev: Chapter[]): Chapter[] {
   const known = new Set(next.map((c) => c.key));
-  const orphans = prev.filter((c) => c.key !== INBOX && c.lessonIds.length === 0 && !known.has(c.key));
+  const orphans = prev.filter(
+    (c) => c.key !== INBOX && c.lessonIds.length === 0 && !known.has(c.key),
+  );
   return [...next, ...orphans];
 }
 
@@ -330,7 +333,7 @@ export default function CurriculumBoard({
   const addChapter = () => {
     setChapters((prev) => [
       ...prev,
-      { key: `new-${crypto.randomUUID()}`, titleKo: '새 챕터', lessonIds: [] },
+      { key: `new-${randomId()}`, titleKo: '새 챕터', lessonIds: [] },
     ]);
   };
 

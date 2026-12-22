@@ -86,6 +86,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return problem(500, 'upload-failed', 'Upload failed', '이미지를 업로드하지 못했습니다.');
   }
 
+  // 올리는 사이 다른 탭이 클래스를 지웠을 수 있다. 삭제는 행을 지운 **뒤** pages/<id>/를 비우므로,
+  // 업로드가 끝난 지금 행이 있으면 이후 삭제가 이 사진도 치운다. 행이 없으면(또는 확인 못 하면)
+  // 정리할 주인이 없는 공개 사진이 되니 여기서 지운다.
+  const { data: still, error: recheckError } = await admin
+    .from('courses')
+    .select('id')
+    .eq('id', course.id)
+    .maybeSingle();
+  if (recheckError || !still) {
+    await admin.storage.from(COURSE_IMAGE_BUCKET).remove([path]);
+    if (recheckError) {
+      return problemWithCause(
+        500,
+        'upload-failed',
+        'Course recheck failed',
+        '클래스 정보를 확인하지 못해 업로드를 취소했습니다. 잠시 후 다시 시도해 주세요.',
+        recheckError,
+      );
+    }
+    return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
+  }
+
   const url = admin.storage.from(COURSE_IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
   return NextResponse.json({ url });
 }

@@ -231,6 +231,11 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
 
 /**
  * 상세페이지 초안·게시 상태. 편집 대상은 초안 → 공개본 → 기본 템플릿 순으로 고른다
+ *
+ * 초안은 **운영자 본인 세션**으로 읽는다 — 페이지의 role 가드에 더해 `course_page_drafts`의
+ * 관리자 SELECT 정책이 조회 시점에 한 번 더 막는다(가드 통과 뒤 권한이 회수된 경우).
+ * service_role로 바꾸지 말 것(작성본 미리보기 `getCoursePreview`와 같은 이중 방어).
+ *
  * (처음 여는 클래스는 템플릿에서 시작하고, 게시만 해 두고 초안이 없는 경우도 이어서 고친다).
  *
  * 형식이 어긋난 jsonb는 버리고 다음 후보로 넘어간다 — 편집기가 열리지 않는 것보다
@@ -240,8 +245,9 @@ async function getCoursePageRows(
   admin: ReturnType<typeof createAdminClient>,
   courseId: string,
 ): Promise<AdminCourseEditorData['page']> {
+  const session = await createClient();
   const [draftRes, publishedRes] = await Promise.all([
-    admin
+    session
       .from('course_page_drafts')
       .select('sections, updated_at, editor_session')
       .eq('course_id', courseId)

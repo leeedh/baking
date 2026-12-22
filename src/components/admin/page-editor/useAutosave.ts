@@ -12,6 +12,7 @@ import {
   planRestore,
 } from '@/lib/course-page/draft-backup';
 import { type CoursePage, parseCoursePage } from '@/lib/course-page/schema';
+import { randomId } from '@/lib/random-id';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
@@ -151,7 +152,7 @@ export function useAutosave(
   latest.current = page;
   // 이 탭의 편집 세션. 순번은 일반 저장과 keepalive가 공유한다.
   const session = useRef<string | null>(null);
-  if (session.current === null) session.current = crypto.randomUUID();
+  if (session.current === null) session.current = randomId();
   const seq = useRef(0);
   // 서버가 확인해 준 마지막 본문·시각·순번. 응답을 받은 뒤에만, 더 큰 순번일 때만 갱신한다.
   const savedJson = useRef(JSON.stringify(page));
@@ -420,7 +421,7 @@ export function useAutosave(
         .map((b) => parseDraftBackup(b.raw)?.body)
         .filter((b): b is string => typeof b === 'string');
       if (needsSnapshot(outgoing, body, existing)) {
-        const snapshotSession = crypto.randomUUID();
+        const snapshotSession = randomId();
         const snapshotKey = draftBackupKey(courseId, snapshotSession);
         writeBackup(snapshotKey, outgoing, revision, snapshotSession);
         const written = readBackup(snapshotKey);

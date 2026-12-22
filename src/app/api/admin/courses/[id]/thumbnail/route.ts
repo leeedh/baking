@@ -87,10 +87,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const publicUrl = admin.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
-  const { error } = await admin
+  // 올리는 사이 클래스가 지워졌으면 갱신이 0행에 그친다 — 오류가 아니므로 행 수로 확인해
+  // 주인 없는 커버를 치운다(삭제는 행에 적힌 커버만 지우므로 이 파일은 아무도 지우지 않는다).
+  const { data: updated, error } = await admin
     .from('courses')
     .update({ thumbnail_url: publicUrl, updated_at: new Date().toISOString() })
-    .eq('id', course.id);
+    .eq('id', course.id)
+    .select('id');
+  if (!error && (!updated || updated.length === 0)) {
+    await admin.storage.from(BUCKET).remove([path]);
+    return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
+  }
   if (error) {
     // 메타 갱신 실패 시 고아 파일이 남지 않도록 업로드를 되돌린다(materials와 동일).
     await admin.storage.from(BUCKET).remove([path]);
