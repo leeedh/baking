@@ -272,16 +272,18 @@ export default function CourseEditor({
                 className="mb-4 rounded-xl border border-gold-deep/40 bg-ivory p-4 text-sm text-brown"
               >
                 <p className="font-semibold mb-1">
-                  다른 창에서 저장되지 못한 수정본이 {autosave.otherBackups.length}개 있습니다.
+                  저장되지 못한 다른 수정본이 {autosave.otherBackups.length}개 있습니다.
                 </p>
                 <p className="text-xs text-brown-medium mb-3">
-                  지금 화면을 먼저 저장한 뒤 바꾸므로, 바꿔도 지금 내용은 사라지지 않습니다.
+                  직접 고르기 전에는 지우지 않습니다. 바꾸면 지금 화면을 먼저 저장하므로 지금 내용은
+                  사라지지 않습니다.
                 </p>
                 <ul className="space-y-2">
                   {autosave.otherBackups.map((b) => (
                     <li key={b.key} className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-brown-medium">
                         {formatDateTime(new Date(b.savedAt).toISOString(), 'ko')}에 남긴 수정본
+                        {b.stale && ' · 그 뒤 다른 창에서 초안이 저장됨(바꾸면 그 내용을 덮습니다)'}
                       </span>
                       <button
                         type="button"

@@ -62,8 +62,11 @@ function removeBackup(key: string): void {
   }
 }
 
-/** 다른 탭이 남긴(아직 고르지 않은) 복구 후보. */
-export type OtherBackup = { key: string; savedAt: number };
+/**
+ * 자동으로 올리지 않은 다른 사본(다른 탭의 사본, 또는 그 뒤 다른 창 저장에 밀린 사본).
+ * `stale`이면 바꾸는 순간 그 사이 저장된 더 새 초안을 덮는다는 뜻이다.
+ */
+export type OtherBackup = { key: string; savedAt: number; stale: boolean };
 
 type SaveRequest = {
   page: CoursePage;
@@ -331,7 +334,7 @@ export function useAutosave(
       const rest = list.filter((b) => b.key !== key);
       if (!previous || previous.key === key) return rest;
       const saved = readBackup(previous.key);
-      return saved ? [...rest, { key: previous.key, savedAt: saved.savedAt }] : rest;
+      return saved ? [...rest, { key: previous.key, savedAt: saved.savedAt, stale: false }] : rest;
     });
     // 화면에 올리면 변경 감지가 자동저장을 건다. 백업은 그 저장이 확인될 때 지운다.
     restoreRef.current(restored);
@@ -349,18 +352,13 @@ export function useAutosave(
       json: savedJson.current,
     });
     for (const key of plan.drop) removeBackup(key);
-    setOtherBackups(plan.others.map((e) => ({ key: e.key, savedAt: e.backup.savedAt })));
+    setOtherBackups(
+      plan.others.map((e) => ({ key: e.key, savedAt: e.backup.savedAt, stale: e.stale })),
+    );
     if (plan.restore && adoptBackup(plan.restore.key, plan.restore.backup.body)) {
       toast({ tone: 'info', message: '저장되지 않았던 상세페이지 수정을 복구했습니다.' });
     } else if (plan.restore) {
       removeBackup(plan.restore.key);
-    }
-    if (plan.staleCount > 0) {
-      toast({
-        tone: 'error',
-        message:
-          '저장되지 않은 수정이 있었지만, 그 사이 다른 창에서 초안이 저장돼 복구하지 않았습니다.',
-      });
     }
   }, [courseId]);
 

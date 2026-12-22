@@ -71,18 +71,28 @@ describe('planRestore', () => {
     expect(plan.drop).toEqual([]);
   });
 
-  it('깨진 백업·서버와 같은 백업·밀린 백업은 지운다', () => {
+  it('깨진 백업과 서버와 같은 백업만 지운다', () => {
     const plan = planRestore(
-      [
-        entry('broken', 'not json'),
-        entry('same', b('{"v":0}', T1, 'same')),
-        entry('stale', b('{"v":9}', T2, 'stale')),
-      ],
+      [entry('broken', 'not json'), entry('same', b('{"v":0}', T1, 'same'))],
       server,
     );
     expect(plan.restore).toBeNull();
-    expect(plan.drop).toHaveLength(3);
-    expect(plan.staleCount).toBe(1);
+    expect(plan.drop).toHaveLength(2);
+  });
+
+  it('다른 창 저장에 밀린 사본은 자동으로 올리지도, 지우지도 않는다', () => {
+    const plan = planRestore([entry('stale', b('{"v":9}', T2, 'stale'))], server);
+    expect(plan.restore).toBeNull();
+    expect(plan.drop).toEqual([]);
+    expect(plan.others.map((e) => [e.backup.body, e.stale])).toEqual([['{"v":9}', true]]);
+  });
+
+  it('최근 사본을 복구·저장한 뒤 새로고침해도 고르지 않은 사본은 남는다', () => {
+    // 복구한 사본이 저장돼 서버가 새 버전(T2)·새 세션이 됐다. 옛 사본은 이제 어느 조건에도 안 맞는다.
+    const after = { updatedAt: T2, session: 'new-tab', json: '{"v":"other"}' };
+    const plan = planRestore([entry(ME, b('{"v":"mine"}', T1, ME, 10))], after);
+    expect(plan.drop).toEqual([]);
+    expect(plan.others.map((e) => e.backup.body)).toEqual(['{"v":"mine"}']);
   });
 
   it('키는 클래스별 접두사 + 세션이다', () => {

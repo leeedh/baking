@@ -72,7 +72,8 @@ export function parseDraftBackup(raw: string | null): DraftBackup | null {
  * 백업 하나를 어떻게 할지.
  * - `restore`: 같은 초안에서 출발한 미저장 수정 — 복구 후보.
  * - `discard-same`: 서버에 이미 같은 내용이 있다(keepalive가 성공했다) — 조용히 지운다.
- * - `discard-stale`: 그 사이 다른 창이 저장했다 — 덮지 않고 지운다(사용자에게 알린다).
+ * - `discard-stale`: 그 사이 다른 창이 저장했다 — **자동으로 올리지 않는다**(서버의 더 새 초안을
+ *   덮게 된다). 지우지도 않는다 — 그 탭의 유일한 사본일 수 있어 운영자가 직접 고르게 한다.
  */
 export function decideDraftRestore(
   backup: DraftBackup | null,
@@ -86,17 +87,19 @@ export function decideDraftRestore(
   return sameBase || writtenBySameTab ? 'restore' : 'discard-stale';
 }
 
-export type BackupEntry = { key: string; backup: DraftBackup };
+/** `stale`: 지금 서버 초안보다 앞선 초안에서 출발했다(그 뒤 다른 창이 저장했다). */
+export type BackupEntry = { key: string; backup: DraftBackup; stale: boolean };
 
 export type RestorePlan = {
-  /** 화면에 올릴 백업(가장 최근의 복구 후보). */
+  /** 자동으로 화면에 올릴 백업(서버 초안에서 이어지는 가장 최근 후보). */
   restore: BackupEntry | null;
-  /** 나머지 복구 후보 — 지우지 않고 남겨 두어 운영자가 고르게 한다(다른 탭의 사본). */
+  /**
+   * 나머지 사본 — 지우지 않고 남겨 운영자가 바꾸기/버리기를 고르게 한다. 다른 탭의 사본이나
+   * 그 사이 다른 창 저장에 밀린 사본이 여기 온다. 새로고침해도 사라지지 않는다.
+   */
   others: BackupEntry[];
-  /** 지울 키(형식이 깨졌거나, 서버와 같거나, 다른 창 저장에 밀린 것). */
+  /** 지울 키 — 형식이 깨졌거나 서버에 이미 같은 내용이 있는 것뿐이다. */
   drop: string[];
-  /** 다른 창 저장에 밀려 버린 개수(안내용). */
-  staleCount: number;
 };
 
 /** 열 때 찾은 백업들(키 + 원문)을 판정해 복구·보존·삭제로 나눈다. */
@@ -105,18 +108,20 @@ export function planRestore(
   server: ServerDraft,
 ): RestorePlan {
   const candidates: BackupEntry[] = [];
+  const kept: BackupEntry[] = [];
   const drop: string[] = [];
-  let staleCount = 0;
   for (const { key, raw } of raws) {
     const backup = parseDraftBackup(raw);
     const decision = decideDraftRestore(backup, server);
-    if (decision === 'restore' && backup) {
-      candidates.push({ key, backup });
-    } else {
-      drop.push(key);
-      if (decision === 'discard-stale') staleCount += 1;
-    }
+    if (!backup || decision === 'discard-same') drop.push(key);
+    else if (decision === 'restore') candidates.push({ key, backup, stale: false });
+    else kept.push({ key, backup, stale: true });
   }
-  candidates.sort((a, b) => b.backup.savedAt - a.backup.savedAt);
-  return { restore: candidates[0] ?? null, others: candidates.slice(1), drop, staleCount };
+  const newest = (a: BackupEntry, b: BackupEntry) => b.backup.savedAt - a.backup.savedAt;
+  candidates.sort(newest);
+  return {
+    restore: candidates[0] ?? null,
+    others: [...candidates.slice(1), ...kept].sort(newest),
+    drop,
+  };
 }
