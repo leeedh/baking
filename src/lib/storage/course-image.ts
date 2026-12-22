@@ -5,7 +5,13 @@
  * (20260812085948_course_images_storage.sql). 순수 함수만 두어 테스트할 수 있게 한다.
  */
 export const COURSE_IMAGE_BUCKET = 'course-images';
-export const COURSE_IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 버킷 file_size_limit과 동일
+/**
+ * 업로드 한도 4MiB. 버킷 file_size_limit(5MiB)보다 작게 둔 이유: 사진이 Vercel 함수를 거쳐
+ * 가는데 Vercel의 요청 본문 한도가 4.5MB라, 5MiB에 가까운 사진은 라우트에 닿기 전에 413으로
+ * 잘린다. multipart 오버헤드를 남기고 4MiB로 맞췄다. 화면(선택 단계)과 라우트가 같은 값을 쓴다.
+ */
+export const COURSE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
+export const COURSE_IMAGE_MAX_LABEL = '4MB';
 export const COURSE_IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type CourseImageMime = (typeof COURSE_IMAGE_MIME)[number];
 

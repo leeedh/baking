@@ -1,6 +1,7 @@
 'use client';
 
 import { readError } from '@/lib/api/read-error';
+import { COURSE_IMAGE_MAX_BYTES, COURSE_IMAGE_MAX_LABEL } from '@/lib/storage/course-image';
 import { ImageIcon, Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type React from 'react';
@@ -27,6 +28,11 @@ export default function ThumbnailPanel({
   const [dragOver, setDragOver] = useState(false);
 
   const send = async (file: File) => {
+    // 운영(Vercel)에서는 한도를 넘는 본문이 라우트에 닿기 전에 잘린다 — 보내기 전에 거른다.
+    if (file.size > COURSE_IMAGE_MAX_BYTES) {
+      setError(`이미지는 ${COURSE_IMAGE_MAX_LABEL} 이하만 가능합니다.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     const form = new FormData();
@@ -71,11 +77,7 @@ export default function ThumbnailPanel({
           {thumbnailUrl ? (
             // 외부 URL(seed)과 Storage URL이 섞여 있어 next/image 최적화 대상에서 제외한다.
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={thumbnailUrl}
-              alt="현재 커버 이미지"
-              className="w-full h-full object-cover"
-            />
+            <img src={thumbnailUrl} alt="현재 커버 이미지" className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full grid place-items-center text-brown-medium/50">
               <ImageIcon size={28} aria-hidden />
@@ -97,7 +99,9 @@ export default function ThumbnailPanel({
           <p className="text-xs text-brown-medium mb-2">
             이미지를 이곳에 끌어다 놓거나 파일을 선택하세요.
           </p>
-          <p className="text-[11px] text-brown-medium/70 mb-3">JPG · PNG · WebP · 5MB 이하</p>
+          <p className="text-[11px] text-brown-medium/70 mb-3">
+            JPG · PNG · WebP · {COURSE_IMAGE_MAX_LABEL} 이하
+          </p>
           <button
             type="button"
             disabled={busy}

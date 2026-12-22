@@ -18,6 +18,7 @@ import {
 } from '@/lib/course-page/schema';
 import { TONE_LABELS, TONE_STYLES } from '@/lib/course-page/tones';
 import { hasContent, toSectionViews } from '@/lib/course-page/view';
+import { COURSE_IMAGE_MAX_BYTES, COURSE_IMAGE_MAX_LABEL } from '@/lib/storage/course-image';
 import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
@@ -384,6 +385,11 @@ function usePhotoUpload(courseId: string) {
   const [error, setError] = useState<string | null>(null);
 
   const upload = async (file: File): Promise<string | null> => {
+    // 운영(Vercel)에서는 한도를 넘는 본문이 라우트에 닿기 전에 잘린다 — 보내기 전에 거른다.
+    if (file.size > COURSE_IMAGE_MAX_BYTES) {
+      setError(`이미지는 ${COURSE_IMAGE_MAX_LABEL} 이하만 가능합니다.`);
+      return null;
+    }
     setBusy(true);
     setError(null);
     const form = new FormData();

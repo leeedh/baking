@@ -6,6 +6,7 @@ import {
   COURSE_IMAGE_BUCKET,
   COURSE_IMAGE_EXT,
   COURSE_IMAGE_MAX_BYTES,
+  COURSE_IMAGE_MAX_LABEL,
   ownedImageKey,
   sniffImage,
 } from '@/lib/storage/course-image';
@@ -39,7 +40,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return problem(400, 'invalid-request', 'File required', '이미지 파일을 선택해 주세요.');
   }
   if (file.size > COURSE_IMAGE_MAX_BYTES) {
-    return problem(413, 'file-too-large', 'File too large', '이미지는 5MB 이하만 가능합니다.');
+    return problem(
+      413,
+      'file-too-large',
+      'File too large',
+      `이미지는 ${COURSE_IMAGE_MAX_LABEL} 이하만 가능합니다.`,
+    );
   }
 
   const mime = sniffImage(new Uint8Array(await file.slice(0, 12).arrayBuffer()));

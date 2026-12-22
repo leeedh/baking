@@ -2,6 +2,7 @@
 
 import { useToast } from '@/components/ui/Toast';
 import { readError } from '@/lib/api/read-error';
+import { canSkipSave, isSettledOnLeave } from '@/lib/course-page/autosave-policy';
 import {
   decideDraftRestore,
   draftBackupKey,
@@ -92,6 +93,9 @@ async function putDraft(
  * - 화면이 확인된 저장본과 같아도 **다른 본문의 저장이 진행 중이면** 떠날 때 다시 보낸다 —
  *   되돌린 직후 닫으면 진행 중이던 저장이 나중에 커밋돼 되돌림이 사라지기 때문이다(더 큰
  *   순번이라 서버에서 이긴다).
+ * - 저장이 실패하면(응답 유실 포함) 서버가 그 본문을 이미 커밋했는지 알 수 없다. 그래서
+ *   `uncertain`을 켜 두고, 성공 응답을 받을 때까지 "저장본과 같으니 건너뛴다"는 지름길을 쓰지
+ *   않는다 — 되돌린 내용(A)이 저장됨으로 보이는데 서버에는 B가 남는 일을 막는다.
  * - keepalive는 본문 64KiB 한도가 있어 큰 초안은 보낼 수 없다. 그래서 떠날 때 저장되지 않은
  *   변경을 **브라우저(localStorage)에 백업**하고, 다음에 열 때 같은 초안에서 출발했으면 복구한다
  *   (`lib/course-page/draft-backup.ts`). 화면 전체가 서버에 확인되면 백업을 지운다.
@@ -126,6 +130,8 @@ export function useAutosave(
   const leavingJson = useRef<string | null>(null);
   // 진행 중인 일반 저장의 본문. 확인된 저장본과 다른 내용이 아직 서버로 가는 중일 수 있다.
   const inflightJson = useRef<string | null>(null);
+  // 마지막 저장 시도가 실패해 서버 상태를 모른다(커밋됐는데 응답만 잃었을 수 있다).
+  const uncertain = useRef(false);
   const restoreRef = useRef(onRestore);
   restoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -151,6 +157,7 @@ export function useAutosave(
       if (at <= ackSeq.current) return false;
       ackSeq.current = at;
       savedJson.current = body;
+      uncertain.current = false;
       ackUpdatedAt.current = updatedAt;
       persisted.current = true;
       setDraftUpdatedAt(updatedAt);
@@ -165,7 +172,14 @@ export function useAutosave(
   const scheduleRef = useRef<() => void>(() => {});
 
   const saveNow = useCallback(async (): Promise<string | null> => {
-    if (JSON.stringify(latest.current) === savedJson.current && persisted.current) {
+    if (
+      canSkipSave({
+        current: JSON.stringify(latest.current),
+        saved: savedJson.current,
+        persisted: persisted.current,
+        uncertain: uncertain.current,
+      })
+    ) {
       setState('saved');
       return ackUpdatedAt.current;
     }
@@ -192,6 +206,7 @@ export function useAutosave(
     if (outcome.kind === 'stale' && req.seq < ackSeq.current) {
       return ackUpdatedAt.current;
     }
+    uncertain.current = true;
     setError(outcome.message);
     setState('error');
     return null;
@@ -226,7 +241,13 @@ export function useAutosave(
       timer.current = null;
     }
     const current = JSON.stringify(latest.current);
-    const settled = current === savedJson.current && inflightJson.current === null;
+    const settled = isSettledOnLeave({
+      current,
+      saved: savedJson.current,
+      persisted: persisted.current,
+      uncertain: uncertain.current,
+      inflight: inflightJson.current !== null,
+    });
     if (settled || current === leavingJson.current) return;
     // keepalive가 실패해도(64KiB 초과·네트워크) 다음에 열 때 복구할 수 있게 먼저 백업한다.
     writeBackup(courseId, current, ackUpdatedAt.current, session.current as string);
@@ -236,6 +257,7 @@ export function useAutosave(
     leavingJson.current = current;
     void putDraft(courseId, req, true).then((outcome) => {
       if (outcome.kind === 'ok') acknowledge(body, outcome.updatedAt, req.seq);
+      else uncertain.current = true;
       if (leavingJson.current === body) leavingJson.current = null;
     });
   }, [courseId, acknowledge, nextRequest]);
@@ -278,7 +300,10 @@ export function useAutosave(
   useEffect(() => {
     // 뒤로가기 캐시에서 되살아났는데 떠날 때 보낸 저장이 실패했다면 다시 저장한다.
     const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted && JSON.stringify(latest.current) !== savedJson.current) {
+      if (
+        e.persisted &&
+        (JSON.stringify(latest.current) !== savedJson.current || uncertain.current)
+      ) {
         setState('dirty');
         schedule();
       }
