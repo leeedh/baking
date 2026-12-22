@@ -50,3 +50,29 @@ describe('상세페이지 화면 매핑', () => {
     expect(toSectionViews(p, 'ko').map((s) => s.type)).toEqual(['hero', 'curriculum', 'audience']);
   });
 });
+
+describe('로케일별 내용 판정', () => {
+  it('ko가 비고 en만 찬 항목은 영어 화면에 나온다(한국어 화면엔 빠진다)', () => {
+    const p = defaultCoursePage();
+    const a = p.sections[3];
+    if (a.type === 'audience') a.items = [{ ko: '', en: 'Beginners' }];
+    const en = toSectionViews(p, 'en').find((s) => s.type === 'audience');
+    expect(en && en.type === 'audience' ? en.items : []).toEqual(['Beginners']);
+    expect(toSectionViews(p, 'ko').some((s) => s.type === 'audience')).toBe(false);
+  });
+
+  it('en이 명시적으로 비어 있으면 ko로 폴백해 빈 섹션이 되지 않는다', () => {
+    const p = defaultCoursePage();
+    const a = p.sections[3];
+    if (a.type === 'audience') a.items = [{ ko: '입문자', en: '' }];
+    const en = toSectionViews(p, 'en').find((s) => s.type === 'audience');
+    expect(en && en.type === 'audience' ? en.items : []).toEqual(['입문자']);
+  });
+
+  it('모든 항목이 비면 섹션째 빠지고, 자동 섹션은 남는다', () => {
+    const p = defaultCoursePage();
+    const f = p.sections[6];
+    if (f.type === 'faq') f.items = [{ q: { ko: '', en: '' }, a: { ko: '', en: '' } }];
+    expect(toSectionViews(p, 'en').map((s) => s.type)).toEqual(['hero', 'curriculum']);
+  });
+});

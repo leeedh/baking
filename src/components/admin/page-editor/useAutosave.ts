@@ -4,6 +4,7 @@ import { useToast } from '@/components/ui/Toast';
 import { readError } from '@/lib/api/read-error';
 import { canSkipSave, isSettledOnLeave } from '@/lib/course-page/autosave-policy';
 import {
+  type DraftBackup,
   decideDraftRestore,
   draftBackupKey,
   ownsBackup,
@@ -39,11 +40,11 @@ function writeBackup(courseId: string, body: string, base: string | null, sessio
  * 클래스를 여는 모든 탭이 한 칸을 같이 쓰므로, 늦게 도착한 내 저장 응답이 다른 탭의 유일한
  * 백업을 지우면 안 된다.
  */
-function clearBackup(courseId: string, onlyFor?: { session: string; body: string }): void {
+function clearBackup(courseId: string, onlyFor?: (stored: DraftBackup) => boolean): void {
   try {
     if (onlyFor) {
       const stored = parseDraftBackup(window.localStorage.getItem(draftBackupKey(courseId)));
-      if (!stored || !ownsBackup(stored, onlyFor.session, onlyFor.body)) return;
+      if (!stored || !onlyFor(stored)) return;
     }
     window.localStorage.removeItem(draftBackupKey(courseId));
   } catch {
@@ -142,6 +143,8 @@ export function useAutosave(
   const inflightJson = useRef<string | null>(null);
   // 마지막 저장 시도가 실패해 서버 상태를 모른다(커밋됐는데 응답만 잃었을 수 있다).
   const uncertain = useRef(false);
+  // 열 때 복구한 백업(이전 세션 것). 복구분이 저장 확인되면 그 백업을 지운다.
+  const restoredBackup = useRef<DraftBackup | null>(null);
   const restoreRef = useRef(onRestore);
   restoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -173,7 +176,18 @@ export function useAutosave(
       setDraftUpdatedAt(updatedAt);
       // 화면 전체가 서버에 확인됐다 — 브라우저 백업은 더 필요 없다.
       if (JSON.stringify(latest.current) === body) {
-        clearBackup(courseId, { session: session.current as string, body });
+        const mine = session.current as string;
+        const restored = restoredBackup.current;
+        // 내 탭이 남긴 이 본문의 백업, 또는 이 탭이 열 때 복구한 바로 그 백업(이전 세션 것)만.
+        clearBackup(
+          courseId,
+          (stored) =>
+            ownsBackup(stored, mine, body) ||
+            (restored !== null &&
+              stored.session === restored.session &&
+              stored.body === restored.body),
+        );
+        restoredBackup.current = null;
       }
       return true;
     },
@@ -258,9 +272,17 @@ export function useAutosave(
       saved: savedJson.current,
       persisted: persisted.current,
       uncertain: uncertain.current,
-      inflight: inflightJson.current !== null,
+      // 떠날 때 보낸 keepalive도 아직 커밋될 수 있다(뒤로가기 캐시로 돌아와 되돌린 경우).
+      inflight: inflightJson.current !== null || leavingJson.current !== null,
     });
-    if (settled || current === leavingJson.current) return;
+    if (settled) {
+      // 서버와 맞춰진 채로 떠난다 — 이 탭이 전에 남긴 백업(예: 한도 초과로 keepalive를 생략하고
+      // 떠났다가 뒤로가기로 돌아와 되돌린 경우)은 낡았으니 지운다. 다른 탭의 백업은 둔다.
+      const mine = session.current as string;
+      clearBackup(courseId, (stored) => stored.session === mine);
+      return;
+    }
+    if (current === leavingJson.current) return;
     // keepalive가 실패해도(64KiB 초과·네트워크) 다음에 열 때 복구할 수 있게 먼저 백업한다.
     writeBackup(courseId, current, ackUpdatedAt.current, session.current as string);
     const { req, body } = nextRequest();
@@ -294,6 +316,7 @@ export function useAutosave(
       }
       if (restored) {
         // 화면에 올리면 변경 감지가 자동저장을 건다. 백업은 그 저장이 확인될 때 지운다.
+        restoredBackup.current = backup;
         restoreRef.current(restored);
         toast({ tone: 'info', message: '저장되지 않았던 상세페이지 수정을 복구했습니다.' });
         return;

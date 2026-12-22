@@ -39,9 +39,13 @@ export type SectionView =
       items: Array<{ q: string; a: string }>;
     };
 
-const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim();
+/** 로케일 값 → 없거나 비었으면 ko로 폴백(빈 문자열도 "번역 없음"으로 본다). */
+const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim() || (t.ko ?? '').trim();
 
-/** 강사가 채운 내용이 있는가. 자동 섹션은 항상 true. */
+/**
+ * 강사가 채운 내용이 있는가(편집기 표시용 — 저장 형식의 ko 기준). 자동 섹션은 항상 true.
+ * 공개 화면의 포함 여부는 이것이 아니라 로케일을 고른 **뒤의** 내용(`viewHasContent`)으로 정한다.
+ */
 export function hasContent(section: PageSection): boolean {
   switch (section.type) {
     case 'hero':
@@ -113,6 +117,30 @@ function toView(section: PageSection, locale: string): SectionView {
   }
 }
 
+/** 로케일을 고른 뒤의 화면 내용이 있는가. 자동 섹션은 항상 남긴다. */
+export function viewHasContent(view: SectionView): boolean {
+  switch (view.type) {
+    case 'hero':
+    case 'curriculum':
+      return true;
+    case 'gallery':
+      return view.photos.length > 0;
+    case 'skills':
+    case 'audience':
+    case 'faq':
+      return view.items.length > 0;
+    case 'materials':
+      return view.required.length + view.optional.length > 0;
+  }
+}
+
+/**
+ * 공개 화면 섹션. 내용 판정은 **요청 로케일로 매핑한 뒤** 한다 — ko가 비고 en만 찬 항목은
+ * 영어 화면에 나와야 하고, ko만 찬 섹션은 en이 비어도 ko로 폴백돼 빈 섹션이 되지 않는다.
+ */
 export function toSectionViews(page: CoursePage, locale: string): SectionView[] {
-  return page.sections.filter((s) => !s.hidden && hasContent(s)).map((s) => toView(s, locale));
+  return page.sections
+    .filter((s) => !s.hidden)
+    .map((s) => toView(s, locale))
+    .filter(viewHasContent);
 }
