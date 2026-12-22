@@ -62,6 +62,8 @@ export default function CourseEditor({
 
   const [menu, setMenu] = useState<EditorMenu>('info');
   const [page, setPage] = useState<CoursePage>(initialPage.draft);
+  // 진행 중인 섹션 사진 업로드 수 — 0이 아니면 게시·미리보기를 막는다(사진이 아직 초안에 없다).
+  const [uploading, setUploading] = useState(0);
   const autosave = useAutosave(
     course.id,
     page,
@@ -185,18 +187,23 @@ export default function CourseEditor({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            disabled={uploading > 0}
             onClick={() => void openPreview()}
-            className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-lg border border-brown-light bg-white text-xs font-bold text-brown hover:border-terracotta cursor-pointer"
+            className="disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 min-h-11 px-4 rounded-lg border border-brown-light bg-white text-xs font-bold text-brown hover:border-terracotta cursor-pointer"
           >
             <ExternalLink size={13} aria-hidden /> 작성본 미리보기
           </button>
           <button
             type="button"
-            disabled={busy || !pagePending}
+            disabled={busy || !pagePending || uploading > 0}
             onClick={() => void publishPage()}
             className="min-h-11 px-4 rounded-lg bg-terracotta text-white text-xs font-bold hover:bg-terracotta-deep disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            {status === 'none' ? '상세페이지 게시' : '변경사항 게시'}
+            {uploading > 0
+              ? '사진 업로드 중…'
+              : status === 'none'
+                ? '상세페이지 게시'
+                : '변경사항 게시'}
           </button>
         </div>
       </header>
@@ -263,6 +270,7 @@ export default function CourseEditor({
               page={page}
               onChange={setPage}
               lessonCount={lessons.length}
+              onUploadsChange={setUploading}
             />
           </div>
 

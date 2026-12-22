@@ -67,3 +67,11 @@ export function decideDraftRestore(
   const writtenBySameTab = server.session !== null && server.session === backup.session;
   return sameBase || writtenBySameTab ? 'restore' : 'discard-stale';
 }
+
+/**
+ * 저장 확인을 받은 탭이 이 백업을 지워도 되는가 — 자기 탭이 남긴, 방금 확인된 본문일 때만.
+ * 다른 탭의 백업이거나 내가 그 뒤에 더 고친 본문이면 남겨 둔다.
+ */
+export function ownsBackup(backup: DraftBackup, session: string, ackedBody: string): boolean {
+  return backup.session === session && backup.body === ackedBody;
+}

@@ -6,6 +6,7 @@ import { canSkipSave, isSettledOnLeave } from '@/lib/course-page/autosave-policy
 import {
   decideDraftRestore,
   draftBackupKey,
+  ownsBackup,
   parseDraftBackup,
 } from '@/lib/course-page/draft-backup';
 import { type CoursePage, parseCoursePage } from '@/lib/course-page/schema';
@@ -33,8 +34,17 @@ function writeBackup(courseId: string, body: string, base: string | null, sessio
   }
 }
 
-function clearBackup(courseId: string): void {
+/**
+ * 백업을 지운다. `onlyFor`를 주면 **그 탭(세션)이 남긴 그 본문**일 때만 지운다 — 백업은 같은
+ * 클래스를 여는 모든 탭이 한 칸을 같이 쓰므로, 늦게 도착한 내 저장 응답이 다른 탭의 유일한
+ * 백업을 지우면 안 된다.
+ */
+function clearBackup(courseId: string, onlyFor?: { session: string; body: string }): void {
   try {
+    if (onlyFor) {
+      const stored = parseDraftBackup(window.localStorage.getItem(draftBackupKey(courseId)));
+      if (!stored || !ownsBackup(stored, onlyFor.session, onlyFor.body)) return;
+    }
     window.localStorage.removeItem(draftBackupKey(courseId));
   } catch {
     // 위와 같음.
@@ -162,7 +172,9 @@ export function useAutosave(
       persisted.current = true;
       setDraftUpdatedAt(updatedAt);
       // 화면 전체가 서버에 확인됐다 — 브라우저 백업은 더 필요 없다.
-      if (JSON.stringify(latest.current) === body) clearBackup(courseId);
+      if (JSON.stringify(latest.current) === body) {
+        clearBackup(courseId, { session: session.current as string, body });
+      }
       return true;
     },
     [courseId],

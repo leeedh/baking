@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideDraftRestore, parseDraftBackup } from './draft-backup';
+import { decideDraftRestore, ownsBackup, parseDraftBackup } from './draft-backup';
 
 const T1 = '2026-12-21T05:00:00.123456+00:00';
 const T2 = '2026-12-21T05:00:00.123457+00:00';
@@ -77,5 +77,20 @@ describe('parseDraftBackup', () => {
 
   it('세션이 없는 옛 형식 백업은 버린다', () => {
     expect(parseDraftBackup(JSON.stringify({ body: '{}', base: T1 }))).toBeNull();
+  });
+});
+
+describe('ownsBackup', () => {
+  it('내 탭이 남긴, 방금 확인된 본문의 백업만 지운다', () => {
+    expect(ownsBackup({ body: 'B', base: T1, session: ME }, ME, 'B')).toBe(true);
+  });
+
+  it('다른 탭의 백업은 늦게 온 내 저장 확인으로 지우지 않는다', () => {
+    expect(ownsBackup({ body: 'B', base: T1, session: OTHER }, ME, 'B')).toBe(false);
+    expect(ownsBackup({ body: 'C', base: T1, session: OTHER }, ME, 'B')).toBe(false);
+  });
+
+  it('내가 그 뒤 더 고친 본문의 백업은 남긴다', () => {
+    expect(ownsBackup({ body: 'C', base: T1, session: ME }, ME, 'B')).toBe(false);
   });
 });

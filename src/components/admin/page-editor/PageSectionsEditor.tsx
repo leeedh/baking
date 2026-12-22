@@ -20,7 +20,7 @@ import { TONE_LABELS, TONE_STYLES } from '@/lib/course-page/tones';
 import { hasContent, toSectionViews } from '@/lib/course-page/view';
 import { COURSE_IMAGE_MAX_BYTES, COURSE_IMAGE_MAX_LABEL } from '@/lib/storage/course-image';
 import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Plus, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 
 /**
  * 상세페이지 섹션 편집기 — 왼쪽은 섹션 목록과 선택한 섹션의 설정, 오른쪽은 수강생 화면
@@ -59,9 +59,31 @@ interface Props {
   onChange: (update: (page: CoursePage) => CoursePage) => void;
   /** 미리보기의 자동 섹션 자리 표시에 쓴다. */
   lessonCount: number;
+  /** 진행 중인 사진 업로드 수가 바뀔 때 — 편집기가 업로드 중 게시·미리보기를 막는 데 쓴다. */
+  onUploadsChange?: (pending: number) => void;
 }
 
-export default function PageSectionsEditor({ courseId, page, onChange, lessonCount }: Props) {
+/**
+ * 진행 중인 사진 업로드 수를 편집기까지 올려 보내는 통로. 사진 URL은 업로드가 끝나야 초안에
+ * 들어가므로, 그 전에 게시하면 사진이 빠진 초안이 게시된다.
+ */
+const UploadTracker = createContext<(delta: 1 | -1) => void>(() => {});
+
+export default function PageSectionsEditor({
+  courseId,
+  page,
+  onChange,
+  lessonCount,
+  onUploadsChange,
+}: Props) {
+  const pendingUploads = useRef(0);
+  const trackUpload = useCallback(
+    (delta: 1 | -1) => {
+      pendingUploads.current += delta;
+      onUploadsChange?.(pendingUploads.current);
+    },
+    [onUploadsChange],
+  );
   const [selected, setSelected] = useState<SectionType>('gallery');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
 
@@ -85,164 +107,166 @@ export default function PageSectionsEditor({ courseId, page, onChange, lessonCou
     });
 
   return (
-    <div className="flex flex-wrap gap-6 items-start">
-      <div className="flex-[1_1_380px] min-w-0 space-y-4">
-        <ol className="space-y-1.5" aria-label="상세페이지 섹션 순서">
-          {sections.map((s, i) => {
-            const on = s.type === current.type;
-            const empty = !s.hidden && !hasContent(s);
-            return (
-              <li
-                key={s.type}
-                className={cn(
-                  'flex items-center gap-1.5 rounded-xl border p-1.5 bg-white',
-                  on ? 'border-terracotta' : 'border-brown-light',
-                  s.hidden && 'opacity-60',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelected(s.type)}
-                  aria-current={on ? 'true' : undefined}
-                  className="flex-1 min-w-0 min-h-11 flex items-center gap-3 px-2 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    <UploadTracker.Provider value={trackUpload}>
+      <div className="flex flex-wrap gap-6 items-start">
+        <div className="flex-[1_1_380px] min-w-0 space-y-4">
+          <ol className="space-y-1.5" aria-label="상세페이지 섹션 순서">
+            {sections.map((s, i) => {
+              const on = s.type === current.type;
+              const empty = !s.hidden && !hasContent(s);
+              return (
+                <li
+                  key={s.type}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-xl border p-1.5 bg-white',
+                    on ? 'border-terracotta' : 'border-brown-light',
+                    s.hidden && 'opacity-60',
+                  )}
                 >
-                  <span className="w-6 text-xs text-brown-medium tabular-nums">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  <span className="flex-1 text-sm font-bold text-brown truncate">
-                    {SECTION_LABELS[s.type]}
-                  </span>
-                  <span
-                    className={cn(
-                      'text-[11px] font-bold px-2 py-0.5 rounded-full',
-                      s.hidden
-                        ? 'bg-brown-light text-brown-medium'
-                        : empty
-                          ? 'bg-terracotta/10 text-terracotta-deep'
-                          : isAuto(s.type)
-                            ? 'bg-brown-light text-brown-medium'
-                            : TONE_STYLES[s.tone].section,
-                    )}
+                  <button
+                    type="button"
+                    onClick={() => setSelected(s.type)}
+                    aria-current={on ? 'true' : undefined}
+                    className="flex-1 min-w-0 min-h-11 flex items-center gap-3 px-2 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   >
-                    {s.hidden
-                      ? '숨김'
-                      : empty
-                        ? '비어 있음'
-                        : isAuto(s.type)
-                          ? '자동'
-                          : TONE_LABELS[s.tone]}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={ICON_BTN}
-                  aria-label={`${SECTION_LABELS[s.type]} 위로 이동`}
-                  disabled={i <= 1}
-                  onClick={() => move(s.type, -1)}
-                >
-                  <ArrowUp size={14} aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  className={ICON_BTN}
-                  aria-label={`${SECTION_LABELS[s.type]} 아래로 이동`}
-                  disabled={i === 0 || i === sections.length - 1}
-                  onClick={() => move(s.type, 1)}
-                >
-                  <ArrowDown size={14} aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  className={ICON_BTN}
-                  aria-label={
-                    s.hidden
-                      ? `${SECTION_LABELS[s.type]} 보이기`
-                      : `${SECTION_LABELS[s.type]} 숨기기`
-                  }
-                  aria-pressed={s.hidden}
-                  disabled={isAuto(s.type)}
-                  onClick={() =>
-                    replaceSections((ss) =>
-                      ss.map((x) => (x.type === s.type ? { ...x, hidden: !x.hidden } : x)),
-                    )
-                  }
-                >
-                  {s.hidden ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+                    <span className="w-6 text-xs text-brown-medium tabular-nums">
+                      {String(i + 1).padStart(2, '0')}
+                    </span>
+                    <span className="flex-1 text-sm font-bold text-brown truncate">
+                      {SECTION_LABELS[s.type]}
+                    </span>
+                    <span
+                      className={cn(
+                        'text-[11px] font-bold px-2 py-0.5 rounded-full',
+                        s.hidden
+                          ? 'bg-brown-light text-brown-medium'
+                          : empty
+                            ? 'bg-terracotta/10 text-terracotta-deep'
+                            : isAuto(s.type)
+                              ? 'bg-brown-light text-brown-medium'
+                              : TONE_STYLES[s.tone].section,
+                      )}
+                    >
+                      {s.hidden
+                        ? '숨김'
+                        : empty
+                          ? '비어 있음'
+                          : isAuto(s.type)
+                            ? '자동'
+                            : TONE_LABELS[s.tone]}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={ICON_BTN}
+                    aria-label={`${SECTION_LABELS[s.type]} 위로 이동`}
+                    disabled={i <= 1}
+                    onClick={() => move(s.type, -1)}
+                  >
+                    <ArrowUp size={14} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className={ICON_BTN}
+                    aria-label={`${SECTION_LABELS[s.type]} 아래로 이동`}
+                    disabled={i === 0 || i === sections.length - 1}
+                    onClick={() => move(s.type, 1)}
+                  >
+                    <ArrowDown size={14} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className={ICON_BTN}
+                    aria-label={
+                      s.hidden
+                        ? `${SECTION_LABELS[s.type]} 보이기`
+                        : `${SECTION_LABELS[s.type]} 숨기기`
+                    }
+                    aria-pressed={s.hidden}
+                    disabled={isAuto(s.type)}
+                    onClick={() =>
+                      replaceSections((ss) =>
+                        ss.map((x) => (x.type === s.type ? { ...x, hidden: !x.hidden } : x)),
+                      )
+                    }
+                  >
+                    {s.hidden ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
 
-        <SectionSettings
-          courseId={courseId}
-          section={current}
-          onTone={(tone) =>
-            replaceSections((ss) => ss.map((x) => (x.type === current.type ? { ...x, tone } : x)))
-          }
-          patch={patch}
-        />
-      </div>
-
-      <section
-        aria-labelledby="page-preview-heading"
-        className="flex-[1_1_360px] min-w-0 space-y-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="page-preview-heading" className="text-sm font-bold text-brown">
-            수강생 화면 미리보기
-          </h3>
-          <fieldset className="flex gap-1 p-1 rounded-lg bg-brown-light/60">
-            <legend className="sr-only">미리보기 화면 폭</legend>
-            {(['desktop', 'mobile'] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={device === d}
-                onClick={() => setDevice(d)}
-                className={cn(
-                  'min-h-9 px-3 rounded-md text-xs font-bold text-brown cursor-pointer',
-                  device === d ? 'bg-white shadow-sm' : 'bg-transparent',
-                )}
-              >
-                {d === 'desktop' ? '데스크톱' : '모바일'}
-              </button>
-            ))}
-          </fieldset>
-        </div>
-        <div
-          className={cn(
-            'mx-auto max-h-[80vh] overflow-y-auto rounded-2xl border border-brown-light bg-cream p-3',
-            device === 'mobile' ? 'w-[375px] max-w-full' : 'w-full',
-          )}
-        >
-          <CoursePageSections
-            sections={toSectionViews(page, 'ko')}
-            renderAuto={(type, tone) => (
-              <SectionFrame tone={tone}>
-                <p className={cn('text-xs font-bold mb-1', TONE_STYLES[tone].accent)}>
-                  사이트가 자동으로 채웁니다
-                </p>
-                <p className="font-serif text-lg font-bold">
-                  {type === 'hero'
-                    ? '커버 · 제목 · 강사 · 가격'
-                    : `커리큘럼 · 차시 ${lessonCount}개`}
-                </p>
-                <p className={cn('text-xs mt-1', TONE_STYLES[tone].sub)}>
-                  {type === 'hero'
-                    ? '기본정보·가격 메뉴의 내용이 들어갑니다.'
-                    : '커리큘럼 메뉴의 챕터·차시가 들어갑니다.'}
-                </p>
-              </SectionFrame>
-            )}
+          <SectionSettings
+            courseId={courseId}
+            section={current}
+            onTone={(tone) =>
+              replaceSections((ss) => ss.map((x) => (x.type === current.type ? { ...x, tone } : x)))
+            }
+            patch={patch}
           />
         </div>
-        <p className="text-[11px] text-brown-medium leading-relaxed">
-          비어 있거나 숨긴 섹션은 수강생 화면에 나오지 않습니다. 수정 내용은 초안에 자동 저장되며,
-          상단의 게시 버튼을 눌러야 수강생 화면에 반영됩니다.
-        </p>
-      </section>
-    </div>
+
+        <section
+          aria-labelledby="page-preview-heading"
+          className="flex-[1_1_360px] min-w-0 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="page-preview-heading" className="text-sm font-bold text-brown">
+              수강생 화면 미리보기
+            </h3>
+            <fieldset className="flex gap-1 p-1 rounded-lg bg-brown-light/60">
+              <legend className="sr-only">미리보기 화면 폭</legend>
+              {(['desktop', 'mobile'] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={device === d}
+                  onClick={() => setDevice(d)}
+                  className={cn(
+                    'min-h-9 px-3 rounded-md text-xs font-bold text-brown cursor-pointer',
+                    device === d ? 'bg-white shadow-sm' : 'bg-transparent',
+                  )}
+                >
+                  {d === 'desktop' ? '데스크톱' : '모바일'}
+                </button>
+              ))}
+            </fieldset>
+          </div>
+          <div
+            className={cn(
+              'mx-auto max-h-[80vh] overflow-y-auto rounded-2xl border border-brown-light bg-cream p-3',
+              device === 'mobile' ? 'w-[375px] max-w-full' : 'w-full',
+            )}
+          >
+            <CoursePageSections
+              sections={toSectionViews(page, 'ko')}
+              renderAuto={(type, tone) => (
+                <SectionFrame tone={tone}>
+                  <p className={cn('text-xs font-bold mb-1', TONE_STYLES[tone].accent)}>
+                    사이트가 자동으로 채웁니다
+                  </p>
+                  <p className="font-serif text-lg font-bold">
+                    {type === 'hero'
+                      ? '커버 · 제목 · 강사 · 가격'
+                      : `커리큘럼 · 차시 ${lessonCount}개`}
+                  </p>
+                  <p className={cn('text-xs mt-1', TONE_STYLES[tone].sub)}>
+                    {type === 'hero'
+                      ? '기본정보·가격 메뉴의 내용이 들어갑니다.'
+                      : '커리큘럼 메뉴의 챕터·차시가 들어갑니다.'}
+                  </p>
+                </SectionFrame>
+              )}
+            />
+          </div>
+          <p className="text-[11px] text-brown-medium leading-relaxed">
+            비어 있거나 숨긴 섹션은 수강생 화면에 나오지 않습니다. 수정 내용은 초안에 자동 저장되며,
+            상단의 게시 버튼을 눌러야 수강생 화면에 반영됩니다.
+          </p>
+        </section>
+      </div>
+    </UploadTracker.Provider>
   );
 }
 
@@ -381,6 +405,7 @@ function SectionSettings({
 
 /** 섹션 사진 업로드 — 버킷 pages/ 아래에 올리고 URL을 돌려준다. */
 function usePhotoUpload(courseId: string) {
+  const track = useContext(UploadTracker);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -392,6 +417,7 @@ function usePhotoUpload(courseId: string) {
     }
     setBusy(true);
     setError(null);
+    track(1);
     const form = new FormData();
     form.append('file', file);
     try {
@@ -409,6 +435,10 @@ function usePhotoUpload(courseId: string) {
       return null;
     } finally {
       setBusy(false);
+      // 호출부가 돌려받은 URL을 초안에 넣은(그리고 렌더된) 뒤에 집계를 내린다 — 바로 내리면
+      // 버튼이 풀린 순간과 사진이 초안에 들어간 순간 사이에 게시가 끼어들 수 있다. 여러 장을
+      // 연달아 올리면 다음 업로드가 이 타이머보다 먼저 집계를 올려 중간에 0이 되지 않는다.
+      setTimeout(() => track(-1), 0);
     }
   };
 
