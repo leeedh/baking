@@ -43,6 +43,16 @@ describe('상세페이지 화면 매핑', () => {
     }
   });
 
+  it('영어만 채운 섹션도 /en에 나오므로 비어 있지 않다', () => {
+    const p = defaultCoursePage();
+    const f = p.sections[6];
+    if (f.type === 'faq') {
+      f.items = [{ q: { ko: '', en: 'Oven size?' }, a: { ko: '', en: 'A mini oven works.' } }];
+      expect(hasContent(f)).toBe(true);
+      expect(toSectionViews(p, 'en').some((s) => s.type === 'faq')).toBe(true);
+    }
+  });
+
   it('섹션 순서를 지킨다', () => {
     const p = defaultCoursePage();
     const a = p.sections[3];

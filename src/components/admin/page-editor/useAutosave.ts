@@ -342,10 +342,13 @@ export function useAutosave(
     // 깨진 초안을 바꾸기 전이면 서버에는 보내지 않는다 — 백업만 남긴다.
     if (awaitingReplace.current) return;
     const { req, body } = nextRequest();
-    // 한도를 넘으면 보내지 않는다 — 백업이 다음 방문에 복구한다.
-    if (new TextEncoder().encode(JSON.stringify(req)).length > KEEPALIVE_MAX_BYTES) return;
+    // keepalive는 본문 한도가 있다. 넘으면 일반 요청으로 보낸다 — 백업은 저장 공간이 없거나
+    // 막혀 있으면 조용히 실패하므로 그것만 믿고 건너뛰면 아무것도 남지 않는다. 앱 내부 이동
+    // (언마운트)은 문서가 살아 있어 일반 요청도 끝까지 간다. 탭을 닫는 경우는 저장 전 이탈
+    // 경고(beforeunload)가 먼저 막는다.
+    const fits = new TextEncoder().encode(JSON.stringify(req)).length <= KEEPALIVE_MAX_BYTES;
     leavingJson.current = current;
-    void putDraft(courseId, req, true).then((outcome) => {
+    void putDraft(courseId, req, fits).then((outcome) => {
       if (outcome.kind === 'ok') acknowledge(body, outcome.updatedAt, req.seq);
       else uncertain.current = true;
       if (leavingJson.current === body) leavingJson.current = null;

@@ -65,6 +65,8 @@ export default function CourseEditor({
   const [page, setPage] = useState<CoursePage>(initialPage.draft);
   // 진행 중인 섹션 사진 업로드 수 — 0이 아니면 게시·미리보기를 막는다(사진이 아직 초안에 없다).
   const [uploading, setUploading] = useState(0);
+  // 팝업이 막혀 미리보기 창을 못 열었을 때의 주소 — 편집기 탭을 옮기지 않고 링크로 내준다.
+  const [blockedPreviewUrl, setBlockedPreviewUrl] = useState<string | null>(null);
   const autosave = useAutosave(
     course.id,
     page,
@@ -119,9 +121,9 @@ export default function CourseEditor({
   const openPreview = async () => {
     // 팝업 차단을 피하려고 클릭 순간에 창부터 연다. 미리보기는 저장된 초안을 읽으므로
     // 저장을 마친 뒤 주소를 넣는다.
+    setBlockedPreviewUrl(null);
     const win = window.open('', '_blank');
     // 저장이 실패하면 미리보기는 옛 초안을 보여 준다 — 창을 닫고 편집기의 저장 오류를 보게 한다.
-    // (팝업 차단 시 같은 탭으로 이동하는 것도 저장에 성공했을 때만이라 수정을 잃지 않는다.)
     const revision = await autosave.flush();
     if (!revision) {
       win?.close();
@@ -129,8 +131,10 @@ export default function CourseEditor({
     }
     // 확인한 버전을 실어 보낸다 — 그 사이 다른 탭이 저장했다면 미리보기가 충돌을 알린다.
     const url = `/${locale}/admin/courses/${course.id}/preview?rev=${encodeURIComponent(revision)}`;
+    // 팝업이 막혔다고 이 탭을 미리보기로 옮기면 안 된다 — flush는 섹션만 저장하므로 기본 정보
+    // 폼(제목·가격 등)의 저장 안 한 입력이 언마운트와 함께 사라진다. 링크를 대신 내준다.
     if (win) win.location.href = url;
-    else window.location.href = url;
+    else setBlockedPreviewUrl(url);
   };
 
   return (
@@ -217,6 +221,36 @@ export default function CourseEditor({
           </button>
         </div>
       </header>
+
+      {blockedPreviewUrl && (
+        <section
+          aria-label="미리보기 창 차단"
+          className="mb-6 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-xs text-brown space-y-2"
+        >
+          <p>
+            브라우저가 새 창을 막아 미리보기를 열지 못했습니다. 아래 링크로 열어 주세요 — 편집 중인
+            내용은 이 창에 그대로 남습니다.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={blockedPreviewUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              onClick={() => setBlockedPreviewUrl(null)}
+              className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-lg bg-terracotta text-white font-bold hover:bg-terracotta-deep"
+            >
+              <ExternalLink size={13} aria-hidden /> 작성본 미리보기 열기
+            </a>
+            <button
+              type="button"
+              onClick={() => setBlockedPreviewUrl(null)}
+              className="min-h-11 px-2 font-bold text-brown-medium underline cursor-pointer"
+            >
+              닫기
+            </button>
+          </div>
+        </section>
+      )}
 
       {autosave.replacePending && (
         <section

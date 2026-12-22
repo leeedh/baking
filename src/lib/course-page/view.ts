@@ -1,3 +1,4 @@
+import { routing } from '@/i18n/routing';
 import { pickLocale } from '@/lib/i18n-json';
 import { defaultCoursePage } from './defaults';
 import type { CoursePage, I18nText, PageSection, Tone } from './schema';
@@ -44,25 +45,12 @@ export type SectionView =
 const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim() || (t.ko ?? '').trim();
 
 /**
- * 강사가 채운 내용이 있는가(편집기 표시용 — 저장 형식의 ko 기준). 자동 섹션은 항상 true.
- * 공개 화면의 포함 여부는 이것이 아니라 로케일을 고른 **뒤의** 내용(`viewHasContent`)으로 정한다.
+ * 어느 언어 화면에든 나올 내용이 있는가(편집기 "비어 있음" 표시용). 자동 섹션은 항상 true.
+ * 공개 화면과 같은 기준(로케일을 고른 뒤의 `viewHasContent`)을 지원 로케일마다 본다 — ko만
+ * 보면 영어만 채운 섹션이 /en에 나오는데도 "비어 있음"으로 뜬다(게시 점검 목록과도 어긋난다).
  */
 export function hasContent(section: PageSection): boolean {
-  switch (section.type) {
-    case 'hero':
-    case 'curriculum':
-      return true;
-    case 'gallery':
-      return section.photos.length > 0;
-    case 'skills':
-      return section.items.some((i) => i.name.ko.trim() !== '');
-    case 'audience':
-      return section.items.some((i) => i.ko.trim() !== '');
-    case 'materials':
-      return [...section.required, ...section.optional].some((i) => i.ko.trim() !== '');
-    case 'faq':
-      return section.items.some((i) => i.q.ko.trim() !== '' && i.a.ko.trim() !== '');
-  }
+  return routing.locales.some((l) => viewHasContent(toView(section, l)));
 }
 
 function toView(section: PageSection, locale: string): SectionView {
