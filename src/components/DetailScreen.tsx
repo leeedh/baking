@@ -126,8 +126,9 @@ export default function DetailScreen({
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black/30">
               {/* 미리보기 재생은 서버 게이팅되는 학습 페이지(재생 토큰 API가 is_preview 검증)로 이동. */}
               <button
+                disabled={previewMode}
                 onClick={() => onStartPreview(cls.id, firstPreviewLessonId)}
-                className="w-16 h-16 rounded-full bg-terracotta/90 hover:bg-terracotta text-cream flex items-center justify-center shadow-2xl hover:scale-110 transition-transform cursor-pointer"
+                className="disabled:opacity-60 disabled:cursor-not-allowed w-16 h-16 rounded-full bg-terracotta/90 hover:bg-terracotta text-cream flex items-center justify-center shadow-2xl hover:scale-110 transition-transform cursor-pointer"
               >
                 <Play size={26} className="ml-1 fill-white" />
               </button>
@@ -247,8 +248,9 @@ export default function DetailScreen({
                         {unlocked ? (
                           <button
                             id={`preview-btn-${lesson.id}`}
+                            disabled={previewMode}
                             onClick={() => onStartPreview(cls.id, lesson.id)}
-                            className="px-3 py-2 min-h-[36px] bg-terracotta hover:bg-terracotta-deep text-white text-xs font-bold rounded cursor-pointer whitespace-nowrap shrink-0"
+                            className="disabled:opacity-60 disabled:cursor-not-allowed px-3 py-2 min-h-[36px] bg-terracotta hover:bg-terracotta-deep text-white text-xs font-bold rounded cursor-pointer whitespace-nowrap shrink-0"
                           >
                             {t('watchNow')}
                           </button>
@@ -434,8 +436,9 @@ export default function DetailScreen({
                   {t('ownedNotice')}
                 </div>
                 <button
+                  disabled={previewMode}
                   onClick={() => onStartPreview(cls.id, firstLessonId)}
-                  className="w-full py-3 bg-brown hover:bg-terracotta text-white font-bold text-xs sm:text-sm rounded-xl shadow transition-colors cursor-pointer text-center block"
+                  className="disabled:opacity-60 disabled:cursor-not-allowed w-full py-3 bg-brown hover:bg-terracotta text-white font-bold text-xs sm:text-sm rounded-xl shadow transition-colors cursor-pointer text-center block"
                 >
                   {t('goToPlayer')}
                 </button>
@@ -489,8 +492,9 @@ export default function DetailScreen({
 
         {purchased ? (
           <button
+            disabled={previewMode}
             onClick={() => onStartPreview(cls.id, curriculum[0]?.lessons[0]?.id || '')}
-            className="px-5 py-3 min-h-[44px] bg-brown text-white font-bold text-xs rounded-xl shadow cursor-pointer text-center whitespace-nowrap"
+            className="disabled:opacity-60 disabled:cursor-not-allowed px-5 py-3 min-h-[44px] bg-brown text-white font-bold text-xs rounded-xl shadow cursor-pointer text-center whitespace-nowrap"
           >
             {t('goToPlayerShort')}
           </button>

@@ -105,9 +105,9 @@ function Gallery({ section }: { section: Of<'gallery'> }) {
               : 'grid grid-cols-1 gap-3',
         )}
       >
-        {photos.map((p) => (
+        {photos.map((p, i) => (
           <li
-            key={p.url}
+            key={`${i}-${p.url}`}
             className={cn(
               section.variant === 'scroll' && 'shrink-0 basis-[78%] @md:basis-[46%] snap-start',
             )}
@@ -185,9 +185,10 @@ function Audience({ section }: { section: Of<'audience'> }) {
       </Heading>
       {section.variant === 'cards' ? (
         <ul className="grid grid-cols-1 @md:grid-cols-2 gap-3">
-          {section.items.map((item) => (
+          {section.items.map((item, i) => (
             <li
-              key={item}
+              // 같은 문구가 반복될 수 있다(번역이 겹치는 경우 포함) — 문구만으로는 키가 겹친다.
+              key={`${i}-${item}`}
               className={cn('rounded-xl p-4 text-sm leading-relaxed break-keep', tone.card)}
             >
               {item}
@@ -196,8 +197,8 @@ function Audience({ section }: { section: Of<'audience'> }) {
         </ul>
       ) : (
         <ul className="space-y-2 text-sm leading-relaxed">
-          {section.items.map((item) => (
-            <li key={item} className="flex gap-2 break-keep">
+          {section.items.map((item, i) => (
+            <li key={`${i}-${item}`} className="flex gap-2 break-keep">
               <span aria-hidden className={tone.accent}>
                 —
               </span>
@@ -232,8 +233,8 @@ function Materials({ section }: { section: Of<'materials'> }) {
           <div key={g.key} className="space-y-2">
             <h3 className={cn('text-xs font-bold', tone.accent)}>{g.label}</h3>
             <ul className="space-y-1.5 text-sm leading-relaxed">
-              {g.items.map((item) => (
-                <li key={item} className="break-keep">
+              {g.items.map((item, i) => (
+                <li key={`${i}-${item}`} className="break-keep">
                   {item}
                 </li>
               ))}

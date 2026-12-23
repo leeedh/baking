@@ -5,6 +5,7 @@ import { parseCoursePage } from '@/lib/course-page/schema';
 import { type SectionView, toSectionViews } from '@/lib/course-page/view';
 import { pickLocale } from '@/lib/i18n-json';
 import { summarizeRatingCounts } from '@/lib/review-stats';
+import { selectAllPages } from '@/lib/select-all-pages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createPublicClient } from '@/lib/supabase/public';
 import { unwrap } from '@/lib/supabase/query';
@@ -305,6 +306,8 @@ function selectCourseLessons(client: SupabaseClient<Database>, courseId: string)
       .from('lessons')
       .select(
         'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
+        // 전체 수로 마지막 쪽을 알아본다 — 빈 쪽 확인용 두 번째 왕복을 없앤다.
+        { count: 'exact' },
       )
       .eq('course_id', courseId)
       .order('order_index', { ascending: true })
@@ -414,27 +417,6 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
     canReview: !!accessRes.data,
     myReview: my ? { id: my.id, rating: my.rating, content: my.content ?? '' } : null,
   };
-}
-
-/**
- * 행 상한을 넘는 결과도 모두 읽는다. 쪽 크기를 가정하지 않고 빈 쪽이 올 때까지 받은 만큼
- * 건너뛴다 — 서버의 max_rows가 요청한 쪽보다 작아도 중간에 멈추지 않는다.
- * 순서가 안정적이도록 호출부가 유일한 정렬 키를 붙여야 한다.
- */
-async function selectAllPages<T>(
-  page: (
-    from: number,
-    to: number,
-  ) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>,
-): Promise<{ data: T[]; error: { message: string; code?: string } | null }> {
-  const PAGE = 1000;
-  const rows: T[] = [];
-  for (;;) {
-    const { data, error } = await page(rows.length, rows.length + PAGE - 1);
-    if (error) return { data: rows, error };
-    if (!data || data.length === 0) return { data: rows, error: null };
-    rows.push(...data);
-  }
 }
 
 /**
