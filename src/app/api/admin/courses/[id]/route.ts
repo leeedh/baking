@@ -2,7 +2,8 @@ import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
-import { COURSE_IMAGE_BUCKET, ownedImageKey, pageImagePrefix } from '@/lib/storage/course-image';
+import { runStorageCleanup } from '@/lib/storage/cleanup-runner';
+import { COURSE_IMAGE_BUCKET, ownedImageKey } from '@/lib/storage/course-image';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
@@ -201,36 +202,12 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   }
   const cover = ownedImageKey(course.thumbnail_url);
   if (cover) await admin.storage.from(COURSE_IMAGE_BUCKET).remove([cover]);
-  // 상세페이지 섹션 사진은 초안에서 뺀 것도 버킷에 남아 있다 — 초안·공개본을 뒤지지 않고
-  // 접두어(pages/<courseId>/)째 지운다. 교체·삭제로 쌓인 옛 파일이 1,000개를 넘을 수 있어
-  // 빌 때까지 묶음으로 반복한다.
-  // 지운 묶음은 다음 list에서 빠지므로 매번 처음부터 읽는다. 진행이 없거나 오류면 멈춘다
-  // (행은 이미 지워졌으니 실패해도 고아 파일만 남는다 — 로그로 남긴다).
-  const prefix = pageImagePrefix(id);
-  const bucket = admin.storage.from(COURSE_IMAGE_BUCKET);
-  let previous = '';
-  for (;;) {
-    const { data: batch, error: listError } = await bucket.list(prefix.slice(0, -1), {
-      limit: 1000,
-    });
-    if (listError) {
-      console.error('[course-delete] 상세페이지 사진 목록 실패', listError.message);
-      break;
-    }
-    if (!batch || batch.length === 0) break;
-    const paths = batch.map((f) => `${prefix}${f.name}`);
-    const signature = paths.join('|');
-    if (signature === previous) {
-      console.error('[course-delete] 상세페이지 사진 삭제가 진행되지 않음', paths.length);
-      break;
-    }
-    previous = signature;
-    const { error: removeError } = await bucket.remove(paths);
-    if (removeError) {
-      console.error('[course-delete] 상세페이지 사진 삭제 실패', removeError.message);
-      break;
-    }
-  }
+  // 상세페이지 섹션 사진은 초안에서 뺀 것도 버킷에 남아 있고 개수 제한이 없다 — 요청 안에서
+  // 전부 지우다 시간 한도를 넘기면 행은 이미 지워져 재시도가 404로 끝난다. 그래서 행 삭제와 같은
+  // 트랜잭션에서 트리거가 정리 작업(storage_cleanup_jobs, pages/<courseId>/)을 남기고, 여기서는
+  // 시간 예산 안에서만 처리한다. 못 끝낸 작업은 남아 다음 처리(다음 삭제·운영자 대시보드의
+  // POST /api/admin/storage-cleanup)가 이어 간다.
+  await runStorageCleanup(5_000);
 
   return new NextResponse(null, { status: 204 });
 }

@@ -61,7 +61,12 @@ export function SectionFrame({
   return (
     <section
       id={id}
-      className={cn('rounded-2xl p-4 @md:p-8 scroll-mt-24', TONE_STYLES[tone].section, className)}
+      // 앵커로 왔을 때 헤더와 섹션 바로가기(약 3rem) 두 막대 아래에서 시작한다.
+      className={cn(
+        'rounded-2xl p-4 @md:p-8 scroll-mt-[calc(var(--site-header-h)+4rem)]',
+        TONE_STYLES[tone].section,
+        className,
+      )}
     >
       {children}
     </section>

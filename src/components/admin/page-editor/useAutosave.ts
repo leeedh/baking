@@ -501,9 +501,22 @@ export function useAutosave(
     [ownerId, courseId, adoptBackup, save],
   );
 
-  const discardOtherBackup = useCallback((key: string) => {
+  /**
+   * 운영자가 고른 사본을 버린다 — 확인 창에 보였던 그 버전(savedAt)일 때만. 확인 창이 열려 있는
+   * 동안 원래 탭이 같은 키에 더 새 수정을 써 넣었을 수 있다. 그러면 지우지 않고 목록을 새 버전으로
+   * 고친 뒤 false를 돌려준다(호출부가 안내한다).
+   */
+  const discardOtherBackup = useCallback((key: string, savedAt: number): boolean => {
+    const current = readBackup(key);
+    if (current && current.savedAt !== savedAt) {
+      setOtherBackups((list) =>
+        list.map((b) => (b.key === key ? { ...b, savedAt: current.savedAt } : b)),
+      );
+      return false;
+    }
     removeBackup(key);
     setOtherBackups((list) => list.filter((b) => b.key !== key));
+    return true;
   }, []);
 
   useEffect(() => {

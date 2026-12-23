@@ -73,7 +73,8 @@ export default function CourseEditor({
   // 팝업이 막혀 미리보기 창을 못 열었을 때의 주소 — 편집기 탭을 옮기지 않고 링크로 내준다.
   const [blockedPreviewUrl, setBlockedPreviewUrl] = useState<string | null>(null);
   // 버리기를 확인 중인 사본의 키 — 그 사본이 이 수정의 유일한 사본일 수 있어 한 번 더 묻는다.
-  const [discardKey, setDiscardKey] = useState<string | null>(null);
+  // 확인 창에 보인 버전(savedAt)도 함께 들고 가 버리기 직전에 다시 대조한다.
+  const [discardTarget, setDiscardTarget] = useState<{ key: string; savedAt: number } | null>(null);
   const autosave = useAutosave(
     operatorId,
     course.id,
@@ -433,7 +434,7 @@ export default function CourseEditor({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDiscardKey(b.key)}
+                        onClick={() => setDiscardTarget({ key: b.key, savedAt: b.savedAt })}
                         className="min-h-11 px-3 rounded-lg text-xs font-bold text-brown-medium hover:text-terracotta-deep cursor-pointer"
                       >
                         버리기
@@ -444,16 +445,25 @@ export default function CourseEditor({
               </section>
             )}
             <ConfirmDialog
-              open={discardKey !== null}
+              open={discardTarget !== null}
               title="이 수정본을 버릴까요?"
               description="저장되지 못한 수정의 유일한 사본일 수 있습니다. 버리면 되돌릴 수 없습니다."
               confirmLabel="버리기"
               destructive
               onConfirm={() => {
-                if (discardKey) autosave.discardOtherBackup(discardKey);
-                setDiscardKey(null);
+                if (
+                  discardTarget &&
+                  !autosave.discardOtherBackup(discardTarget.key, discardTarget.savedAt)
+                ) {
+                  toast({
+                    tone: 'info',
+                    message:
+                      '그 사이 이 수정본이 다시 저장돼 버리지 않았습니다. 목록의 시각을 확인한 뒤 다시 골라 주세요.',
+                  });
+                }
+                setDiscardTarget(null);
               }}
-              onCancel={() => setDiscardKey(null)}
+              onCancel={() => setDiscardTarget(null)}
             />
             <PageSectionsEditor
               courseId={course.id}

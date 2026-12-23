@@ -692,6 +692,33 @@ export type Database = {
           },
         ]
       }
+      storage_cleanup_jobs: {
+        Row: {
+          attempts: number
+          bucket: string
+          created_at: string
+          id: string
+          last_error: string | null
+          prefix: string
+        }
+        Insert: {
+          attempts?: number
+          bucket: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          prefix: string
+        }
+        Update: {
+          attempts?: number
+          bucket?: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          prefix?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       admin_course_sales: {

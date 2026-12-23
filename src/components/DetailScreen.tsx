@@ -292,7 +292,8 @@ export default function DetailScreen({
           {/* 섹션 바로가기 — 예전의 탭 자리. 롱폼이라 내용은 모두 펼쳐져 있고 위치만 옮긴다. */}
           <nav
             aria-label={t('sectionNavLabel')}
-            className="sticky top-16 z-30 -mx-1 flex gap-1 overflow-x-auto rounded-xl bg-cream/95 p-1 backdrop-blur-md"
+            // 헤더 막대 바로 아래(--site-header-h, Header가 실측) — 고정 top-16은 sm 이상에서 헤더에 가렸다.
+            className="sticky top-[var(--site-header-h)] z-30 -mx-1 flex gap-1 overflow-x-auto rounded-xl bg-cream/95 p-1 backdrop-blur-md"
           >
             {[
               { id: ANCHOR.intro, label: t('tabIntro') },

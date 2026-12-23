@@ -23,7 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Props = {
   initialKpi: AdminKpi;
@@ -55,6 +55,12 @@ export default function DashboardScreen({
   const orderList = initialOrders;
 
   const { busy, error, setError, runMutation } = useAdminMutation();
+
+  // 삭제된 클래스의 남은 Storage 파일 정리를 조용히 이어 간다(클래스 삭제가 시간 예산 안에 다
+  // 못 지운 접두어). 화면과 무관한 최선 노력이라 결과·실패를 표시하지 않는다.
+  useEffect(() => {
+    void fetch('/api/admin/storage-cleanup', { method: 'POST' }).catch(() => {});
+  }, []);
 
   // DC-97 문의 답변
   const [answeringId, setAnsweringId] = useState<string | null>(null);

@@ -63,6 +63,30 @@ export default function Header() {
 
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // 헤더 막대의 실제 높이를 --site-header-h로 내보낸다 — 그 아래 붙는 sticky 요소(상세 섹션
+  // 바로가기)가 헤더에 가리지 않게. 모바일 메뉴 패널이 열려도 흔들리지 않도록 패널을 뺀 막대
+  // (패딩 + 첫 줄 + 테두리)만 잰다.
+  useEffect(() => {
+    const header = headerRef.current;
+    const bar = barRef.current;
+    if (!header || !bar || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const cs = getComputedStyle(header);
+      const h =
+        bar.getBoundingClientRect().height +
+        Number.parseFloat(cs.paddingTop) +
+        Number.parseFloat(cs.paddingBottom) +
+        Number.parseFloat(cs.borderBottomWidth);
+      document.documentElement.style.setProperty('--site-header-h', `${Math.ceil(h)}px`);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
 
   // 모바일 메뉴: ESC로 닫고, 열릴 때 패널로 포커스를 옮긴다.
   useEffect(() => {
@@ -129,10 +153,12 @@ export default function Header() {
 
   return (
     <header
+      ref={headerRef}
       id="platform-header"
       className="sticky top-0 z-40 bg-cream/95 backdrop-blur-md border-b border-brown-light py-2.5 sm:py-4 px-3 sm:px-8 shadow-sm"
     >
       <div
+        ref={barRef}
         id="header-container"
         className="max-w-7xl mx-auto flex items-center justify-between gap-2.5"
       >
