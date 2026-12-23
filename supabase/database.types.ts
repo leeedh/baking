@@ -699,6 +699,7 @@ export type Database = {
           created_at: string
           id: string
           last_error: string | null
+          next_attempt_at: string
           prefix: string
         }
         Insert: {
@@ -707,6 +708,7 @@ export type Database = {
           created_at?: string
           id?: string
           last_error?: string | null
+          next_attempt_at?: string
           prefix: string
         }
         Update: {
@@ -715,6 +717,7 @@ export type Database = {
           created_at?: string
           id?: string
           last_error?: string | null
+          next_attempt_at?: string
           prefix?: string
         }
         Relationships: []

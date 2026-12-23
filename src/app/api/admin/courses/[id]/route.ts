@@ -207,7 +207,13 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   // 트랜잭션에서 트리거가 정리 작업(storage_cleanup_jobs, pages/<courseId>/)을 남기고, 여기서는
   // 시간 예산 안에서만 처리한다. 못 끝낸 작업은 남아 다음 처리(다음 삭제·운영자 대시보드의
   // POST /api/admin/storage-cleanup)가 이어 간다.
-  await runStorageCleanup(5_000);
+  // 행 삭제는 이미 확정됐다 — 정리 실패(대기열 읽기 실패 포함)로 삭제 응답을 바꾸지 않는다.
+  try {
+    const cleanup = await runStorageCleanup(5_000);
+    if (cleanup.error) console.error('[course-delete] 정리 대기열을 읽지 못함', cleanup.error);
+  } catch (e) {
+    console.error('[course-delete] 정리 처리 예외', e);
+  }
 
   return new NextResponse(null, { status: 204 });
 }
