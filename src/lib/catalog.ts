@@ -4,7 +4,7 @@ import { CATALOG_TAG } from '@/lib/cache-tags';
 import { parseCoursePage } from '@/lib/course-page/schema';
 import { type SectionView, toSectionViews } from '@/lib/course-page/view';
 import { pickLocale } from '@/lib/i18n-json';
-import { summarizeRatings } from '@/lib/review-stats';
+import { summarizeRatingCounts } from '@/lib/review-stats';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createPublicClient } from '@/lib/supabase/public';
 import { unwrap } from '@/lib/supabase/query';
@@ -439,7 +439,16 @@ export async function getCoursePreview(
       .select('sections, updated_at')
       .eq('course_id', courseId)
       .maybeSingle(),
-    admin.from('reviews').select('rating').eq('course_id', courseId),
+    // 별점별 건수만 DB가 센다(head) — 평점 행을 읽으면 PostgREST 행 상한에서 잘린다.
+    Promise.all(
+      [1, 2, 3, 4, 5].map((star) =>
+        admin
+          .from('reviews')
+          .select('*', { count: 'exact', head: true })
+          .eq('course_id', courseId)
+          .eq('rating', star),
+      ),
+    ),
     // 관리자 RLS(enrollments_select_own의 is_admin)로 전체 수강권이 보인다.
     admin
       .from('enrollments')
@@ -460,9 +469,9 @@ export async function getCoursePreview(
   if (!course) return null;
   const lessons = (unwrap(lessonsRes, '미리보기 차시') ?? []) as DetailLessonRow[];
   const draftRow = unwrap(draftRes, '미리보기 초안');
-  const ratings = summarizeRatings(
-    (unwrap(ratingsRes, '미리보기 평점') ?? []).map((r) => r.rating),
-  );
+  const ratingError = ratingsRes.find((r) => r.error)?.error;
+  if (ratingError) throw new Error(`미리보기 평점 조회 실패: ${ratingError.message}`);
+  const ratings = summarizeRatingCounts(ratingsRes.map((r) => r.count ?? 0));
   if (studentsRes.error) throw new Error(`미리보기 수강생 조회 실패: ${studentsRes.error.message}`);
   const reviews = toReviewItems(unwrap(reviewsRes, '미리보기 후기'));
 

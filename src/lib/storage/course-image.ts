@@ -72,6 +72,11 @@ function storageOrigin(): string | null {
   }
 }
 
+/** 로컬 Supabase 스택 주소인가 — 그때만 HTTP를 허용한다(운영은 HTTPS만). */
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
 /**
  * 상세페이지 섹션 사진으로 받아도 되는 URL인가 — 우리 Supabase 스토리지 origin의
  * `course-images` 공개 객체이고, 키가 `pages/` 아래여야 한다. `courseId`를 주면
@@ -79,7 +84,9 @@ function storageOrigin(): string | null {
  * 그 클래스를 지울 때 함께 사라진다.
  *
  * 마커 문자열 포함 여부만 보면 `https://evil.example/storage/v1/object/public/course-images/…`
- * 같은 외부 URL이 통과하므로 origin과 경로 시작을 정확히 비교한다.
+ * 같은 외부 URL이 통과하므로 origin과 경로 시작을 정확히 비교한다. HTTPS만 받되, 설정된
+ * 스토리지 origin이 루프백(로컬 Supabase 스택)이면 그 origin에 한해 HTTP도 받는다 — 업로드가
+ * 돌려준 URL을 저장 검증이 거부하면 로컬에서 사진을 저장할 수 없다.
  */
 export function isOwnedPageImageUrl(url: string, courseId?: string): boolean {
   const origin = storageOrigin();
@@ -90,7 +97,11 @@ export function isOwnedPageImageUrl(url: string, courseId?: string): boolean {
   } catch {
     return false;
   }
-  if (parsed.protocol !== 'https:' || parsed.origin !== origin) return false;
+  if (parsed.origin !== origin) return false;
+  const secure =
+    parsed.protocol === 'https:' ||
+    (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname));
+  if (!secure) return false;
   if (!parsed.pathname.startsWith(PUBLIC_MARKER)) return false;
   let key: string;
   try {

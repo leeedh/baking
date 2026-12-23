@@ -62,3 +62,27 @@ describe('ownedImageKey', () => {
     expect(ownedImageKey(null)).toBeNull();
   });
 });
+
+describe('isOwnedPageImageUrl — 로컬 Supabase 스택', () => {
+  afterAll(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://abc.supabase.co');
+  });
+
+  it('설정된 스토리지가 루프백이면 그 origin의 HTTP만 받는다', () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+    const local = 'http://127.0.0.1:54321/storage/v1/object/public/course-images/pages/a.jpg';
+    expect(isOwnedPageImageUrl(local)).toBe(true);
+    // 다른 포트·다른 루프백 표기는 origin이 달라 거부한다.
+    expect(isOwnedPageImageUrl(local.replace(':54321', ':9999'))).toBe(false);
+    expect(isOwnedPageImageUrl(local.replace('127.0.0.1', 'localhost'))).toBe(false);
+  });
+
+  it('루프백이 아닌 HTTP 스토리지는 설정돼 있어도 거부한다', () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://abc.supabase.co');
+    expect(
+      isOwnedPageImageUrl(
+        'http://abc.supabase.co/storage/v1/object/public/course-images/pages/a.jpg',
+      ),
+    ).toBe(false);
+  });
+});
