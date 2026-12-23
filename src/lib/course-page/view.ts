@@ -170,15 +170,14 @@ export function publicSnapshot(page: CoursePage): CoursePage {
         return { ...s, photos: s.photos.slice(0, 1) };
       }
       if (s.type === 'skills') {
-        return {
-          ...s,
-          photoUrl: s.variant === 'list' ? null : s.photoUrl,
-          items: s.items.flatMap((i) => {
-            const shown = routing.locales.filter((l) => skillRenders(i, l));
-            if (shown.length === 0) return [];
-            return [{ name: redactText(i.name, shown), desc: redactText(i.desc, shown) }];
-          }),
-        };
+        const items = s.items.flatMap((i) => {
+          const shown = routing.locales.filter((l) => skillRenders(i, l));
+          if (shown.length === 0) return [];
+          return [{ name: redactText(i.name, shown), desc: redactText(i.desc, shown) }];
+        });
+        // 그려지는 기술이 하나도 없으면 섹션째 화면에서 빠진다(viewHasContent) — 사진도 함께 뺀다.
+        const photoShown = s.variant !== 'list' && items.length > 0;
+        return { ...s, photoUrl: photoShown ? s.photoUrl : null, items };
       }
       if (s.type === 'faq') {
         return {

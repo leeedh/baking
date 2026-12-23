@@ -157,7 +157,14 @@ describe('게시 공개본', () => {
     });
     page.sections = page.sections.map((s) => {
       if (s.type === 'gallery') return { ...s, variant: 'two', photos: [photo('a'), photo('b')] };
-      if (s.type === 'skills') return { ...s, variant: 'right', photoUrl: 'https://x/skill.jpg' };
+      if (s.type === 'skills') {
+        return {
+          ...s,
+          variant: 'right',
+          photoUrl: 'https://x/skill.jpg',
+          items: [{ name: { ko: '반죽' }, desc: { ko: '' } }],
+        };
+      }
       return s;
     }) as typeof page.sections;
     const json = JSON.stringify(publicSnapshot(page));
@@ -233,5 +240,42 @@ describe('공개본 — 그려지지 않는 항목·언어 값', () => {
     for (const l of ['ko', 'en']) {
       expect(toSectionViews(snap, l)).toEqual(toSectionViews(p, l));
     }
+  });
+});
+
+describe('공개본 — 기술 사진', () => {
+  it('그려지는 기술이 하나도 없으면 옆 사진도 싣지 않는다(초안은 그대로)', () => {
+    const p = defaultCoursePage();
+    p.sections = p.sections.map((s) =>
+      s.type === 'skills'
+        ? {
+            ...s,
+            variant: 'right',
+            photoUrl: 'https://x/lonely.jpg',
+            items: [{ name: { ko: '', en: '' }, desc: { ko: '설명' } }],
+          }
+        : s,
+    ) as typeof p.sections;
+    const snap = publicSnapshot(p);
+    expect(JSON.stringify(snap)).not.toContain('lonely.jpg');
+    expect(JSON.stringify(p)).toContain('lonely.jpg');
+    for (const l of ['ko', 'en']) {
+      expect(toSectionViews(snap, l)).toEqual(toSectionViews(p, l));
+    }
+  });
+
+  it('영어 화면에만 그려지는 기술이 있어도 사진은 남긴다', () => {
+    const p = defaultCoursePage();
+    p.sections = p.sections.map((s) =>
+      s.type === 'skills'
+        ? {
+            ...s,
+            variant: 'left',
+            photoUrl: 'https://x/kept.jpg',
+            items: [{ name: { ko: '', en: 'Glazing' }, desc: { ko: '' } }],
+          }
+        : s,
+    ) as typeof p.sections;
+    expect(JSON.stringify(publicSnapshot(p))).toContain('kept.jpg');
   });
 });

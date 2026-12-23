@@ -11,7 +11,7 @@ import { formatDateTime } from '@/lib/format';
 import type { AdminCourseInfo, AdminCoursePage, AdminLesson } from '@/types';
 import { AlertTriangle, ArrowLeft, ExternalLink } from 'lucide-react';
 import { useLocale } from 'next-intl';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import CourseInfoForm from './CourseInfoForm';
 import CurriculumBoard from './CurriculumBoard';
 import ThumbnailPanel from './ThumbnailPanel';
@@ -48,9 +48,6 @@ const SAVE_LABEL: Record<SaveState, string> = {
 };
 
 const PANEL = 'bg-white rounded-2xl border border-brown-light shadow-sm p-6';
-
-/** 사진 업로드 중 뒤로 가기를 받아 내는 보초 기록의 표식(history.state 키). */
-const UPLOAD_GUARD = '__courseEditorUploadGuard';
 
 export default function CourseEditor({
   course,
@@ -121,30 +118,24 @@ export default function CourseEditor({
     };
   }, [uploading, toast]);
 
-  // 브라우저 뒤로 가기는 같은 문서 안의 기록 이동이라 링크 클릭도 beforeunload도 거치지 않는다 —
-  // 편집기가 언마운트되면 끝난 업로드의 주소가 초안에 들어갈 곳이 없다. 업로드 중에는 같은 주소의
-  // 보초 기록을 하나 얹어 두고, 뒤로 가기가 그것을 소비하면(Next는 같은 주소·트리로 복원해
-  // 편집기는 그대로다) 다시 얹고 안내한다. 업로드가 끝나면 보초가 맨 위일 때만 걷어낸다.
-  // pushState는 Next App Router가 공식 지원한다(라우터 상태를 복사해 넣는다).
-  const isUploading = uploading > 0;
+  // 브라우저 뒤로 가기는 같은 문서 안의 기록 이동이라 위의 두 가드를 거치지 않는다. 기록을
+  // 끼워 넣어 막으면 앞으로 가기 기록이 지워지므로 막지 않는다 — 대신 편집기가 사라진 뒤에
+  // 끝난 업로드의 결과를 자동저장의 이탈 경로(백업 + 같은 세션의 다음 저장)로 초안에 넣는다.
+  const mounted = useRef(true);
   useEffect(() => {
-    if (!isUploading) return;
-    const guard = () => window.history.pushState({ [UPLOAD_GUARD]: true }, '');
-    guard();
-    const onPopState = () => {
-      // 아직 보초 위에 있으면(보초를 걷는 back이 늦게 도착한 경우 등) 떠난 것이 아니다.
-      if ((window.history.state as Record<string, unknown> | null)?.[UPLOAD_GUARD]) return;
-      guard();
-      toast({ tone: 'error', message: '사진을 올리는 중입니다. 업로드가 끝난 뒤 이동해 주세요.' });
-    };
-    window.addEventListener('popstate', onPopState);
+    mounted.current = true;
     return () => {
-      window.removeEventListener('popstate', onPopState);
-      if ((window.history.state as Record<string, unknown> | null)?.[UPLOAD_GUARD]) {
-        window.history.back();
-      }
+      mounted.current = false;
     };
-  }, [isUploading, toast]);
+  }, []);
+  const { applyAfterLeave } = autosave;
+  const editPage = useCallback(
+    (update: (p: CoursePage) => CoursePage) => {
+      if (mounted.current) setPage(update);
+      else applyAfterLeave(update);
+    },
+    [applyAfterLeave],
+  );
 
   const [boardError, setBoardError] = useState<string | null>(null);
   // 보드가 effect에서 부르므로 신원이 고정돼야 한다(매 렌더 새 함수면 effect가 매번 돈다).
@@ -442,7 +433,7 @@ export default function CourseEditor({
             <PageSectionsEditor
               courseId={course.id}
               page={page}
-              onChange={setPage}
+              onChange={editPage}
               lessonCount={lessons.length}
               onUploadsChange={setUploading}
             />

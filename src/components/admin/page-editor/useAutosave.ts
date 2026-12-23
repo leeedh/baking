@@ -364,6 +364,19 @@ export function useAutosave(
     });
   }, [courseId, ownKey, acknowledge, nextRequest]);
 
+  /**
+   * 화면을 떠난 뒤(언마운트)에 도착한 변경 — 예: 떠나기 전에 시작한 사진 업로드가 끝났다.
+   * 화면 상태는 더 이상 없으므로 마지막 본문에 적용해, 떠날 때와 같은 경로(백업 + 같은 세션의
+   * 다음 순번 저장)로 보낸다. 모두 ref라 언마운트 뒤에도 동작한다.
+   */
+  const applyAfterLeave = useCallback(
+    (update: (page: CoursePage) => CoursePage) => {
+      latest.current = update(latest.current);
+      flushOnLeave();
+    },
+    [flushOnLeave],
+  );
+
   /** 백업 하나를 화면에 올린다. 지금 복구해 둔 다른 백업은 후보 목록으로 되돌린다. */
   const adoptBackup = useCallback((key: string, body: string): boolean => {
     let restored: CoursePage | null = null;
@@ -523,5 +536,6 @@ export function useAutosave(
     discardOtherBackup,
     replacePending,
     confirmReplace,
+    applyAfterLeave,
   };
 }
