@@ -411,10 +411,16 @@ export default function CourseEditor({
                         {b.stale &&
                           ' · 그 뒤 초안이 다시 저장됨(바꾸면 지금 초안을 덮지만 지금 화면은 사본으로 남습니다)'}
                       </span>
+                      {/* 업로드 중에 바꾸면 끝난 사진이 새로 올린 수정본에 붙고, 떠나는 사본에는
+                          빠진다 — 미리보기·게시처럼 업로드가 끝날 때까지 막는다. */}
                       <button
                         type="button"
+                        disabled={uploading > 0}
+                        title={
+                          uploading > 0 ? '사진 업로드가 끝난 뒤 바꿀 수 있습니다.' : undefined
+                        }
                         onClick={() => void autosave.applyOtherBackup(b.key)}
-                        className="min-h-11 px-3 rounded-lg border border-brown-light bg-white text-xs font-bold hover:border-terracotta cursor-pointer"
+                        className="min-h-11 px-3 rounded-lg border border-brown-light bg-white text-xs font-bold hover:border-terracotta cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         이 수정본으로 바꾸기
                       </button>

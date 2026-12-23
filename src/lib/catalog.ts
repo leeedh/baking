@@ -10,7 +10,9 @@ import { createPublicClient } from '@/lib/supabase/public';
 import { unwrap } from '@/lib/supabase/query';
 import { createClient, getUser } from '@/lib/supabase/server';
 import type { ClassItem, CourseDetail, DetailChapter, ReviewItem } from '@/types';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { unstable_cache } from 'next/cache';
+import type { Database } from '../../supabase/database.types';
 
 /**
  * 공개 카탈로그 캐시 수명 (DC-51). 태그 무효화가 정확성을 책임지므로 이 값은
@@ -291,6 +293,26 @@ function toReviewItems(rows: unknown): ReviewItem[] {
   }));
 }
 
+/**
+ * 상세 화면의 차시 목록 — 공개 상세와 운영자 미리보기가 **같은 함수**로 읽는다. 행 상한
+ * (PostgREST max_rows)에서 잘리지 않게 끝까지 나눠 읽고(차시 수·총 길이를 이 목록으로 센다),
+ * 쪽이 갈려도 순서가 흔들리지 않게 order_index 다음 id로 정렬한다. 둘이 다르게 읽으면
+ * 미리보기에서 확인한 마지막 차시가 공개 화면에서 빠질 수 있다.
+ */
+function selectCourseLessons(client: SupabaseClient<Database>, courseId: string) {
+  return selectAllPages((from, to) =>
+    client
+      .from('lessons')
+      .select(
+        'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
+      )
+      .eq('course_id', courseId)
+      .order('order_index', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to),
+  );
+}
+
 const getPublicCourseDetail = unstable_cache(
   async (slug: string, locale: string): Promise<PublicCourseDetail | null> => {
     const supabase = createPublicClient();
@@ -305,13 +327,7 @@ const getPublicCourseDetail = unstable_cache(
 
     const admin = createAdminClient();
     const [lessonsRes, reviewsRes] = await Promise.all([
-      admin
-        .from('lessons')
-        .select(
-          'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
-        )
-        .eq('course_id', courseId)
-        .order('order_index', { ascending: true }),
+      selectCourseLessons(admin, courseId),
       supabase
         .from('reviews')
         .select(REVIEW_COLUMNS)
@@ -448,19 +464,8 @@ export async function getCoursePreview(
       )
       .eq('id', courseId)
       .maybeSingle(),
-    // 행 상한(PostgREST max_rows)에서 잘리지 않게 끝까지 나눠 읽는다 — 차시 수·총 길이를 이
-    // 목록으로 세므로, 잘리면 공개 화면(DB 집계)보다 적게 나온다.
-    selectAllPages((from, to) =>
-      admin
-        .from('lessons')
-        .select(
-          'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
-        )
-        .eq('course_id', courseId)
-        .order('order_index', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to),
-    ),
+    // 공개 상세와 같은 조회 — 미리보기에서 확인한 커리큘럼이 학생에게 그대로 보여야 한다.
+    selectCourseLessons(admin, courseId),
     admin
       .from('course_page_drafts')
       .select('sections, updated_at')
