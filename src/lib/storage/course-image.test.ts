@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isOwnedPageImageUrl, ownedImageKey, pageImagePrefix } from './course-image';
+import { safeStorageName } from './safe-name';
 
 const BASE = 'https://abc.supabase.co/storage/v1/object/public/course-images/';
 const COURSE = '11111111-2222-3333-4444-555555555555';
@@ -84,5 +85,20 @@ describe('isOwnedPageImageUrl — 로컬 Supabase 스택', () => {
         'http://abc.supabase.co/storage/v1/object/public/course-images/pages/a.jpg',
       ),
     ).toBe(false);
+  });
+});
+
+describe('업로드 키와 사진 주소 검증의 일치', () => {
+  it('업로드 라우트가 만드는 키는 어떤 파일명이든 검증을 통과한다', () => {
+    for (const name of [
+      'cake..final.jpg',
+      '...x...jpg',
+      '../../a.png',
+      '실습..사진.png',
+      'a. .b.webp',
+    ]) {
+      const key = `${pageImagePrefix(COURSE)}${COURSE}-${safeStorageName(name, 'jpg', 'photo')}`;
+      expect(isOwnedPageImageUrl(`${BASE}${key}`, COURSE), name).toBe(true);
+    }
   });
 });

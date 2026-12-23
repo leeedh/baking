@@ -8,11 +8,15 @@
  * ASCII만 남기는 것은 의도다 — Supabase Storage의 키 검증이 어떤 유니코드를 받아주는지
  * 문서가 확정적이지 않아, 업로드가 통째로 실패하는 위험을 감수하지 않는다. 대신 호출부는
  * 키 앞에 UUID를 붙이므로 이름이 겹쳐도 충돌하지 않는다.
+ *
+ * 연속된 점(`..`)은 하나로 접는다 — 경로 이탈로 보여 사진 주소 검증(`isOwnedPageImageUrl`)이
+ * 거부하므로, 업로드는 성공했는데 그 사진으로 초안을 저장할 수 없게 된다.
  */
 export function safeStorageName(name: string, ext: string, fallback: string): string {
   const base = name
     .replace(/\.[^.]+$/, '') // 확장자는 실제 형식(ext)으로 다시 붙인다.
     .replace(/[^a-zA-Z0-9._-]+/g, '-') // 연속된 비허용 문자는 대시 하나로 접는다.
+    .replace(/\.{2,}/g, '.') // 연속된 점은 하나로(경로 이탈처럼 보이지 않게).
     .replace(/^[-._]+|[-._]+$/g, '') // 앞뒤 구분자는 잘라낸다(숨김 파일·확장자 오인 방지).
     .slice(0, 60)
     .replace(/[-._]+$/, ''); // 60자에서 잘린 끝이 구분자로 끝나지 않게.

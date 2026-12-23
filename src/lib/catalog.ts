@@ -401,6 +401,27 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
 }
 
 /**
+ * 행 상한을 넘는 결과도 모두 읽는다. 쪽 크기를 가정하지 않고 빈 쪽이 올 때까지 받은 만큼
+ * 건너뛴다 — 서버의 max_rows가 요청한 쪽보다 작아도 중간에 멈추지 않는다.
+ * 순서가 안정적이도록 호출부가 유일한 정렬 키를 붙여야 한다.
+ */
+async function selectAllPages<T>(
+  page: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>,
+): Promise<{ data: T[]; error: { message: string; code?: string } | null }> {
+  const PAGE = 1000;
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + PAGE - 1);
+    if (error) return { data: rows, error };
+    if (!data || data.length === 0) return { data: rows, error: null };
+    rows.push(...data);
+  }
+}
+
+/**
  * 운영자 **작성본 미리보기** — 초안 상세페이지를 수강생 화면과 같은 모양으로 만든다.
  *
  * 운영자 본인 세션(쿠키 클라이언트)으로 읽는다 — 미게시 클래스·차시·초안은 관리자 RLS
@@ -427,13 +448,19 @@ export async function getCoursePreview(
       )
       .eq('id', courseId)
       .maybeSingle(),
-    admin
-      .from('lessons')
-      .select(
-        'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
-      )
-      .eq('course_id', courseId)
-      .order('order_index', { ascending: true }),
+    // 행 상한(PostgREST max_rows)에서 잘리지 않게 끝까지 나눠 읽는다 — 차시 수·총 길이를 이
+    // 목록으로 세므로, 잘리면 공개 화면(DB 집계)보다 적게 나온다.
+    selectAllPages((from, to) =>
+      admin
+        .from('lessons')
+        .select(
+          'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
+        )
+        .eq('course_id', courseId)
+        .order('order_index', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
     admin
       .from('course_page_drafts')
       .select('sections, updated_at')
