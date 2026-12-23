@@ -49,6 +49,9 @@ const SAVE_LABEL: Record<SaveState, string> = {
 
 const PANEL = 'bg-white rounded-2xl border border-brown-light shadow-sm p-6';
 
+/** 사진 업로드 중 뒤로 가기를 받아 내는 보초 기록의 표식(history.state 키). */
+const UPLOAD_GUARD = '__courseEditorUploadGuard';
+
 export default function CourseEditor({
   course,
   initialLessons,
@@ -117,6 +120,31 @@ export default function CourseEditor({
       document.removeEventListener('click', onClick, true);
     };
   }, [uploading, toast]);
+
+  // 브라우저 뒤로 가기는 같은 문서 안의 기록 이동이라 링크 클릭도 beforeunload도 거치지 않는다 —
+  // 편집기가 언마운트되면 끝난 업로드의 주소가 초안에 들어갈 곳이 없다. 업로드 중에는 같은 주소의
+  // 보초 기록을 하나 얹어 두고, 뒤로 가기가 그것을 소비하면(Next는 같은 주소·트리로 복원해
+  // 편집기는 그대로다) 다시 얹고 안내한다. 업로드가 끝나면 보초가 맨 위일 때만 걷어낸다.
+  // pushState는 Next App Router가 공식 지원한다(라우터 상태를 복사해 넣는다).
+  const isUploading = uploading > 0;
+  useEffect(() => {
+    if (!isUploading) return;
+    const guard = () => window.history.pushState({ [UPLOAD_GUARD]: true }, '');
+    guard();
+    const onPopState = () => {
+      // 아직 보초 위에 있으면(보초를 걷는 back이 늦게 도착한 경우 등) 떠난 것이 아니다.
+      if ((window.history.state as Record<string, unknown> | null)?.[UPLOAD_GUARD]) return;
+      guard();
+      toast({ tone: 'error', message: '사진을 올리는 중입니다. 업로드가 끝난 뒤 이동해 주세요.' });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if ((window.history.state as Record<string, unknown> | null)?.[UPLOAD_GUARD]) {
+        window.history.back();
+      }
+    };
+  }, [isUploading, toast]);
 
   const [boardError, setBoardError] = useState<string | null>(null);
   // 보드가 effect에서 부르므로 신원이 고정돼야 한다(매 렌더 새 함수면 effect가 매번 돈다).

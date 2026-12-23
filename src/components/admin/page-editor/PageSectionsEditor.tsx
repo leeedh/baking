@@ -88,6 +88,15 @@ export default function PageSectionsEditor({
   // 업로드가 겹칠 수 있다 — 리마운트 경계 위에 두고, 더 새 조작(다른 업로드·사진 빼기)이 있으면
   // 늦게 끝난 옛 업로드 결과를 버린다.
   const skillsPhotoOp = useRef(0);
+  // 갤러리에 올리는 중인 사진 수 — 같은 이유로 리마운트 경계 위에 둔다. 섹션을 바꿨다 돌아오면
+  // GalleryFields의 busy가 풀려 남은 자리를 다시 내주고, 두 업로드가 모두 끝나면 늦은 쪽이
+  // 상한에서 잘려 말없이 사라진다. 업로드를 시작하기 전에 이 수만큼 자리를 잡아 둔다.
+  const galleryPendingRef = useRef(0);
+  const [galleryPending, setGalleryPending] = useState(0);
+  const reserveGallery = useCallback((delta: number) => {
+    galleryPendingRef.current += delta;
+    setGalleryPending(galleryPendingRef.current);
+  }, []);
   const [selected, setSelected] = useState<SectionType>('gallery');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
 
@@ -209,6 +218,11 @@ export default function PageSectionsEditor({
             }
             patch={patch}
             skillsPhotoOp={skillsPhotoOp}
+            gallery={{
+              pending: galleryPending,
+              pendingRef: galleryPendingRef,
+              reserve: reserveGallery,
+            }}
           />
         </div>
 
@@ -277,18 +291,27 @@ export default function PageSectionsEditor({
 
 // ---------------------------------------------------------------------------
 
+/** 갤러리에 올리는 중인 사진 자리(리마운트 경계 위에서 센다). */
+type GalleryReservation = {
+  pending: number;
+  pendingRef: { current: number };
+  reserve: (delta: number) => void;
+};
+
 function SectionSettings({
   courseId,
   section,
   onTone,
   patch,
   skillsPhotoOp,
+  gallery,
 }: {
   courseId: string;
   section: PageSection;
   onTone: (tone: Tone) => void;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
   skillsPhotoOp: { current: number };
+  gallery: GalleryReservation;
 }) {
   const variants: readonly string[] =
     section.type in VARIANTS ? VARIANTS[section.type as keyof typeof VARIANTS] : [];
@@ -361,7 +384,14 @@ function SectionSettings({
       )}
 
       {section.type === 'gallery' && (
-        <GalleryFields courseId={courseId} section={section} patch={patch} />
+        <GalleryFields
+          courseId={courseId}
+          section={section}
+          patch={patch}
+          pending={gallery.pending}
+          pendingRef={gallery.pendingRef}
+          reserve={gallery.reserve}
+        />
       )}
       {section.type === 'skills' && (
         <SkillsFields courseId={courseId} section={section} patch={patch} photoOp={skillsPhotoOp} />
@@ -506,25 +536,47 @@ function GalleryFields({
   courseId,
   section,
   patch,
+  pending,
+  pendingRef,
+  reserve,
 }: {
   courseId: string;
   section: SectionOf<'gallery'>;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
+  /** 올리는 중인 사진 수(섹션을 바꿔도 남는다) — 남은 자리에서 뺀다. */
+  pending: number;
+  pendingRef: { current: number };
+  reserve: (delta: number) => void;
 }) {
   const { busy, error, upload } = usePhotoUpload(courseId);
-  const remaining = LIMITS.photos - section.photos.length;
+  const remaining = LIMITS.photos - section.photos.length - pending;
 
   const addFiles = async (files: File[]) => {
-    for (const file of files.slice(0, remaining)) {
-      const url = await upload(file);
-      if (!url) break;
-      patch('gallery', (s) => ({
-        ...s,
-        photos: [...s.photos, { url, alt: emptyText(), caption: emptyText() }].slice(
-          0,
-          LIMITS.photos,
-        ),
-      }));
+    // 렌더 시점 값이 아니라 지금 잡힌 자리로 센다 — 같은 틱에 두 번 골라도 넘치지 않게.
+    const free = LIMITS.photos - section.photos.length - pendingRef.current;
+    const take = files.slice(0, Math.max(0, free));
+    if (take.length === 0) return;
+    reserve(take.length);
+    let held = take.length;
+    try {
+      for (const file of take) {
+        const url = await upload(file);
+        if (url) {
+          patch('gallery', (s) => ({
+            ...s,
+            photos: [...s.photos, { url, alt: emptyText(), caption: emptyText() }].slice(
+              0,
+              LIMITS.photos,
+            ),
+          }));
+        }
+        // 사진이 초안에 들어간 같은 틱에 자리를 푼다(한 렌더로 묶인다).
+        reserve(-1);
+        held -= 1;
+        if (!url) break;
+      }
+    } finally {
+      if (held > 0) reserve(-held);
     }
   };
 

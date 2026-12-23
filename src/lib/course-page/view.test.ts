@@ -180,3 +180,58 @@ describe('공개본 백필 마이그레이션', () => {
     expect(JSON.parse(match?.[1] ?? 'null')).toEqual(defaultCoursePage());
   });
 });
+
+describe('공개본 — 그려지지 않는 항목·언어 값', () => {
+  const page = () => {
+    const p = defaultCoursePage();
+    p.sections = p.sections.map((s) => {
+      if (s.type === 'faq') {
+        return {
+          ...s,
+          items: [
+            { q: { ko: '' }, a: { ko: 'FAQ-ORPHAN-ANSWER' } },
+            { q: { ko: '질문' }, a: { ko: '답' } },
+            { q: { ko: '', en: 'Q' }, a: { ko: 'FAQ-KO-UNREAD', en: 'A' } },
+            { q: { ko: '', en: 'Q2' }, a: { ko: '답2' } },
+          ],
+        };
+      }
+      if (s.type === 'skills') {
+        return {
+          ...s,
+          items: [
+            { name: { ko: '' }, desc: { ko: 'SKILL-ORPHAN-DESC' } },
+            { name: { ko: '라미네이팅', en: 'Laminating' }, desc: { ko: '접기', en: '' } },
+          ],
+        };
+      }
+      return s;
+    }) as typeof p.sections;
+    return p;
+  };
+
+  it('어느 언어 화면에도 그려지지 않는 FAQ 답·기술 설명은 공개본에 싣지 않는다(초안은 그대로)', () => {
+    const p = page();
+    const json = JSON.stringify(publicSnapshot(p));
+    expect(json).not.toContain('FAQ-ORPHAN-ANSWER');
+    expect(json).not.toContain('SKILL-ORPHAN-DESC');
+    // 영어 값이 있어 한국어 값이 어디에서도 읽히지 않는 경우
+    expect(json).not.toContain('FAQ-KO-UNREAD');
+    expect(JSON.stringify(p)).toContain('FAQ-ORPHAN-ANSWER');
+    expect(parseCoursePage(publicSnapshot(p))).not.toBeNull();
+  });
+
+  it('영어 화면이 폴백으로 읽는 한국어 값은 남긴다', () => {
+    const json = JSON.stringify(publicSnapshot(page()));
+    expect(json).toContain('답2');
+    expect(json).toContain('접기');
+  });
+
+  it('공개본은 모든 로케일에서 원본과 같은 화면을 그린다', () => {
+    const p = page();
+    const snap = publicSnapshot(p);
+    for (const l of ['ko', 'en']) {
+      expect(toSectionViews(snap, l)).toEqual(toSectionViews(p, l));
+    }
+  });
+});

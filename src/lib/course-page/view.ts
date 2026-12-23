@@ -1,7 +1,7 @@
 import { routing } from '@/i18n/routing';
 import { pickLocale } from '@/lib/i18n-json';
 import { defaultCoursePage } from './defaults';
-import type { CoursePage, I18nText, PageSection, Tone } from './schema';
+import type { CoursePage, I18nText, PageSection, SectionOf, Tone } from './schema';
 
 /**
  * 저장 형식(다국어) → 화면 형식(현재 로케일 문자열).
@@ -44,6 +44,14 @@ export type SectionView =
 /** 로케일 값 → 없거나 비었으면 ko로 폴백(빈 문자열도 "번역 없음"으로 본다). */
 const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim() || (t.ko ?? '').trim();
 
+type SkillItem = SectionOf<'skills'>['items'][number];
+type FaqItem = SectionOf<'faq'>['items'][number];
+
+/** 그 로케일 화면에 그려지는 항목인가 — 화면 매핑과 공개본이 같은 규칙을 쓴다. */
+const skillRenders = (i: SkillItem, locale: string) => pick(i.name, locale) !== '';
+const faqRenders = (i: FaqItem, locale: string) =>
+  pick(i.q, locale) !== '' && pick(i.a, locale) !== '';
+
 /**
  * 어느 언어 화면에든 나올 내용이 있는가(편집기 "비어 있음" 표시용). 자동 섹션은 항상 true.
  * 공개 화면과 같은 기준(로케일을 고른 뒤의 `viewHasContent`)을 지원 로케일마다 본다 — ko만
@@ -76,8 +84,8 @@ function toView(section: PageSection, locale: string): SectionView {
         variant: section.variant,
         photoUrl: section.photoUrl,
         items: section.items
-          .map((i) => ({ name: pick(i.name, locale), desc: pick(i.desc, locale) }))
-          .filter((i) => i.name !== ''),
+          .filter((i) => skillRenders(i, locale))
+          .map((i) => ({ name: pick(i.name, locale), desc: pick(i.desc, locale) })),
       };
     case 'audience':
       return {
@@ -100,8 +108,8 @@ function toView(section: PageSection, locale: string): SectionView {
         tone: section.tone,
         variant: section.variant,
         items: section.items
-          .map((i) => ({ q: pick(i.q, locale), a: pick(i.a, locale) }))
-          .filter((i) => i.q !== '' && i.a !== ''),
+          .filter((i) => faqRenders(i, locale))
+          .map((i) => ({ q: pick(i.q, locale), a: pick(i.a, locale) })),
       };
   }
 }
@@ -144,6 +152,10 @@ export function toSectionViews(page: CoursePage, locale: string): SectionView[] 
  * 보이는 섹션도 배치가 감춘 내용은 같은 이유로 뺀다 — 한 장(`single`) 갤러리는 첫 사진만,
  * 목록형(`list`) 배울 기술은 사진 없이 그린다(렌더러와 같은 규칙). 배치를 되돌릴 수 있게
  * 초안에는 전부 남는다.
+ *
+ * 짝을 이뤄야 그려지는 항목(배울 기술의 이름, FAQ의 질문·답)도 같다 — 어느 언어 화면에도
+ * 그려지지 않는 항목은 빼고, 남는 항목도 어느 화면에서도 쓰이지 않는 언어 값은 비운다
+ * (`redactText`). 그래서 공개본을 어느 로케일로 그려도 원본과 같은 화면이 나온다.
  */
 export function publicSnapshot(page: CoursePage): CoursePage {
   const blank = new Map(defaultCoursePage().sections.map((s) => [s.type, s]));
@@ -157,8 +169,43 @@ export function publicSnapshot(page: CoursePage): CoursePage {
       if (s.type === 'gallery' && s.variant === 'single') {
         return { ...s, photos: s.photos.slice(0, 1) };
       }
-      if (s.type === 'skills' && s.variant === 'list') return { ...s, photoUrl: null };
+      if (s.type === 'skills') {
+        return {
+          ...s,
+          photoUrl: s.variant === 'list' ? null : s.photoUrl,
+          items: s.items.flatMap((i) => {
+            const shown = routing.locales.filter((l) => skillRenders(i, l));
+            if (shown.length === 0) return [];
+            return [{ name: redactText(i.name, shown), desc: redactText(i.desc, shown) }];
+          }),
+        };
+      }
+      if (s.type === 'faq') {
+        return {
+          ...s,
+          items: s.items.flatMap((i) => {
+            const shown = routing.locales.filter((l) => faqRenders(i, l));
+            if (shown.length === 0) return [];
+            return [{ q: redactText(i.q, shown), a: redactText(i.a, shown) }];
+          }),
+        };
+      }
       return s;
     }),
   };
+}
+
+/**
+ * 항목이 그려지는 로케일(`shown`)에서 실제로 읽히는 언어 값만 남긴다. 로케일 화면은 그 언어
+ * 값이 있으면 그것을, 비었으면 ko를 쓴다(`pick`) — 그러니 ko 값은 ko 화면 또는 en 값이 빈
+ * 다른 화면에서만 읽힌다. 읽히지 않는 값은 ko는 빈 문자열, 나머지는 키째 뺀다.
+ * SQL 백필(20261223060000)이 같은 규칙을 ko/en에 대해 그대로 옮겼다.
+ */
+function redactText(t: I18nText, shown: readonly string[]): I18nText {
+  // 그 언어 키 자체의 값으로 본다 — pickLocale은 키가 없으면 ko를 돌려줘 출처를 가린다.
+  const own = t as Record<string, string | undefined>;
+  const read = new Set(shown.map((l) => (own[l]?.trim() ? l : 'ko')));
+  const out: I18nText = { ko: read.has('ko') ? t.ko : '' };
+  if (t.en !== undefined && read.has('en')) out.en = t.en;
+  return out;
 }
