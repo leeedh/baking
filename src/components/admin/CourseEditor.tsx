@@ -1,5 +1,6 @@
 'use client';
 
+import { useToast } from '@/components/ui/Toast';
 import { useAdminMutation } from '@/hooks/useAdminMutation';
 import { Link } from '@/i18n/navigation';
 import { cn } from '@/lib/cn';
@@ -10,7 +11,7 @@ import { formatDateTime } from '@/lib/format';
 import type { AdminCourseInfo, AdminCoursePage, AdminLesson } from '@/types';
 import { AlertTriangle, ArrowLeft, ExternalLink } from 'lucide-react';
 import { useLocale } from 'next-intl';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import CourseInfoForm from './CourseInfoForm';
 import CurriculumBoard from './CurriculumBoard';
 import ThumbnailPanel from './ThumbnailPanel';
@@ -75,6 +76,47 @@ export default function CourseEditor({
     initialPage.draftInvalid,
     setPage,
   );
+
+  // 사진 업로드 중에는 떠나지 못하게 한다. 업로드가 끝나야 주소가 초안에 들어가므로 그 전까지
+  // 자동저장은 'saved'라 useAutosave의 이탈 경고가 뜨지 않고, 백업에도 사진이 없다 — 떠나면
+  // 고른 사진이 말없이 사라진다. 탭 닫기는 beforeunload로, 앱 내부 링크(beforeunload가 안 뜬다)는
+  // 클릭을 캡처 단계에서 막고 안내한다.
+  const toast = useToast();
+  useEffect(() => {
+    if (uploading === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    const onClick = (e: MouseEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      ) {
+        return;
+      }
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!(a instanceof HTMLAnchorElement) || a.hasAttribute('download')) return;
+      if (a.target && a.target !== '_self') return; // 새 창은 이 탭을 떠나지 않는다.
+      const url = new URL(a.href, window.location.href);
+      // 다른 사이트로 가는 링크는 문서 이동이라 beforeunload가 경고한다.
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search)
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      toast({ tone: 'error', message: '사진을 올리는 중입니다. 업로드가 끝난 뒤 이동해 주세요.' });
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [uploading, toast]);
 
   const [boardError, setBoardError] = useState<string | null>(null);
   // 보드가 effect에서 부르므로 신원이 고정돼야 한다(매 렌더 새 함수면 effect가 매번 돈다).

@@ -125,6 +125,45 @@ describe('게시 공개본', () => {
     expect(snap.sections.map((s) => s.type)).toEqual(filled().sections.map((s) => s.type));
     expect(parseCoursePage(snap)).not.toBeNull();
   });
+
+  it('배치가 그리지 않는 사진은 공개본에 싣지 않는다(초안은 그대로)', () => {
+    const page = defaultCoursePage();
+    const photo = (n: string) => ({
+      url: `https://x/${n}.jpg`,
+      alt: { ko: n },
+      caption: { ko: '' },
+    });
+    page.sections = page.sections.map((s) => {
+      if (s.type === 'gallery')
+        return { ...s, variant: 'single', photos: [photo('a'), photo('b')] };
+      if (s.type === 'skills') {
+        return { ...s, variant: 'list', photoUrl: 'https://x/skill.jpg', items: [] };
+      }
+      return s;
+    }) as typeof page.sections;
+    const json = JSON.stringify(publicSnapshot(page));
+    expect(json).toContain('a.jpg');
+    expect(json).not.toContain('b.jpg');
+    expect(json).not.toContain('skill.jpg');
+    expect(JSON.stringify(page)).toContain('b.jpg');
+  });
+
+  it('여러 장 배치의 사진·옆 사진 배치는 그대로 싣는다', () => {
+    const page = defaultCoursePage();
+    const photo = (n: string) => ({
+      url: `https://x/${n}.jpg`,
+      alt: { ko: n },
+      caption: { ko: '' },
+    });
+    page.sections = page.sections.map((s) => {
+      if (s.type === 'gallery') return { ...s, variant: 'two', photos: [photo('a'), photo('b')] };
+      if (s.type === 'skills') return { ...s, variant: 'right', photoUrl: 'https://x/skill.jpg' };
+      return s;
+    }) as typeof page.sections;
+    const json = JSON.stringify(publicSnapshot(page));
+    expect(json).toContain('b.jpg');
+    expect(json).toContain('skill.jpg');
+  });
 });
 
 describe('공개본 백필 마이그레이션', () => {

@@ -4,6 +4,7 @@ import { CATALOG_TAG } from '@/lib/cache-tags';
 import { parseCoursePage } from '@/lib/course-page/schema';
 import { type SectionView, toSectionViews } from '@/lib/course-page/view';
 import { pickLocale } from '@/lib/i18n-json';
+import { summarizeRatings } from '@/lib/review-stats';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createPublicClient } from '@/lib/supabase/public';
 import { unwrap } from '@/lib/supabase/query';
@@ -405,9 +406,9 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
  * 운영자 본인 세션(쿠키 클라이언트)으로 읽는다 — 미게시 클래스·차시·초안은 관리자 RLS
  * 정책만 허용하므로, 화면의 role 가드와 조회 시점의 RLS가 이중으로 막는다. 캐시하지 않는다 — 초안은 운영자 한 사람의 작업물이고,
  * 저장할 때마다 달라진다. course_catalog 뷰는 게시된 클래스만 담아서 courses를 직접 읽는다.
- * 평점·후기 수·수강생 수는 공개 화면과 같은 집계(course_catalog)를, 후기는 같은 목록을 실어
- * 대표 요약·후기 영역이 수강생 화면과 같게 보이게 한다 — 0으로 두면 실제 수치처럼 그려진다.
- * 게시되지 않은 클래스는 뷰에 행이 없어 0이다(공개된 적이 없으니 실제로도 집계가 없다).
+ * 평점·후기 수·수강생 수는 공개 화면과 같은 기준(course_catalog 뷰의 정의)으로 직접 센다 —
+ * 뷰는 게시된 클래스만 담아서, 공개했다가 초안으로 내린 클래스(후기·수강권이 남아 있다)를
+ * 뷰로 읽으면 실제 후기를 보여 주면서 평점·수강생은 0으로 그린다. 후기는 같은 목록을 싣는다.
  */
 export async function getCoursePreview(
   courseId: string,
@@ -418,7 +419,7 @@ export async function getCoursePreview(
   // 운영자 **본인 세션**으로 읽는다 — 화면의 role 확인 뒤 권한이 회수돼도 조회 시점의 RLS
   // (관리자 정책)가 다시 막는다. service_role로 읽으면 앞선 확인이 유일한 관문이 된다.
   const admin = await createClient();
-  const [courseRes, lessonsRes, draftRes, statsRes, reviewsRes] = await Promise.all([
+  const [courseRes, lessonsRes, draftRes, ratingsRes, studentsRes, reviewsRes] = await Promise.all([
     admin
       .from('courses')
       .select(
@@ -438,11 +439,13 @@ export async function getCoursePreview(
       .select('sections, updated_at')
       .eq('course_id', courseId)
       .maybeSingle(),
+    admin.from('reviews').select('rating').eq('course_id', courseId),
+    // 관리자 RLS(enrollments_select_own의 is_admin)로 전체 수강권이 보인다.
     admin
-      .from('course_catalog')
-      .select('rating, review_count, students_count')
-      .eq('id', courseId)
-      .maybeSingle(),
+      .from('enrollments')
+      .select('*', { count: 'exact', head: true })
+      .eq('course_id', courseId)
+      .eq('status', 'active'),
     admin
       .from('reviews')
       .select(REVIEW_COLUMNS)
@@ -457,7 +460,10 @@ export async function getCoursePreview(
   if (!course) return null;
   const lessons = (unwrap(lessonsRes, '미리보기 차시') ?? []) as DetailLessonRow[];
   const draftRow = unwrap(draftRes, '미리보기 초안');
-  const stats = unwrap(statsRes, '미리보기 집계');
+  const ratings = summarizeRatings(
+    (unwrap(ratingsRes, '미리보기 평점') ?? []).map((r) => r.rating),
+  );
+  if (studentsRes.error) throw new Error(`미리보기 수강생 조회 실패: ${studentsRes.error.message}`);
   const reviews = toReviewItems(unwrap(reviewsRes, '미리보기 후기'));
 
   // 초안 → 공개본 순. 둘 다 없으면 게시 전 공개 화면과 같은 폴백(null)이다.
@@ -465,9 +471,9 @@ export async function getCoursePreview(
 
   const row: CatalogRow = {
     ...course,
-    rating: stats?.rating ?? 0,
-    review_count: stats?.review_count ?? 0,
-    students_count: stats?.students_count ?? 0,
+    rating: ratings.rating,
+    review_count: ratings.count,
+    students_count: studentsRes.count ?? 0,
     duration_sec: lessons.reduce((sum, l) => sum + (l.duration_sec ?? 0), 0),
     lesson_count: lessons.length,
   };

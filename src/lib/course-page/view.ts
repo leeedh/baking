@@ -135,21 +135,30 @@ export function toSectionViews(page: CoursePage, locale: string): SectionView[] 
 }
 
 /**
- * 게시할 **공개본** — 숨긴 섹션의 내용을 비운 사본.
+ * 게시할 **공개본** — 숨긴 섹션의 내용을 비우고, 고른 배치가 그리지 않는 사진을 뺀 사본.
  *
  * 공개본(`courses.page_sections`)은 비로그인으로도 읽히는 열이다. 화면(`toSectionViews`)이 숨긴
  * 섹션을 빼더라도 원본을 그대로 복사하면 숨긴 글·사진 주소가 공개 API 응답에 남는다. 그래서
  * 숨긴 섹션은 같은 종류의 빈 섹션(기본 템플릿)으로 바꿔 넣는다 — 섹션 종류마다 하나씩이라는
  * 스키마는 지키고 배경·숨김 여부만 남긴다. 원본은 초안 테이블(관리자만 읽는다)에 그대로 있다.
+ * 보이는 섹션도 배치가 감춘 내용은 같은 이유로 뺀다 — 한 장(`single`) 갤러리는 첫 사진만,
+ * 목록형(`list`) 배울 기술은 사진 없이 그린다(렌더러와 같은 규칙). 배치를 되돌릴 수 있게
+ * 초안에는 전부 남는다.
  */
 export function publicSnapshot(page: CoursePage): CoursePage {
   const blank = new Map(defaultCoursePage().sections.map((s) => [s.type, s]));
   return {
     ...page,
     sections: page.sections.map((s): PageSection => {
-      if (!s.hidden) return s;
-      const empty = blank.get(s.type);
-      return empty ? ({ ...empty, tone: s.tone, hidden: true } as PageSection) : s;
+      if (s.hidden) {
+        const empty = blank.get(s.type);
+        return empty ? ({ ...empty, tone: s.tone, hidden: true } as PageSection) : s;
+      }
+      if (s.type === 'gallery' && s.variant === 'single') {
+        return { ...s, photos: s.photos.slice(0, 1) };
+      }
+      if (s.type === 'skills' && s.variant === 'list') return { ...s, photoUrl: null };
+      return s;
     }),
   };
 }
