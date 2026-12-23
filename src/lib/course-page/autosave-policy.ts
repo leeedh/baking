@@ -16,9 +16,16 @@ export type SyncSnapshot = {
   uncertain: boolean;
 };
 
-/** 일반 저장을 건너뛰어도 되는가. */
-export function canSkipSave(s: SyncSnapshot): boolean {
-  return s.current === s.saved && s.persisted && !s.uncertain;
+/**
+ * 일반 저장을 건너뛰어도 되는가.
+ *
+ * `leavePending`: 떠날 때 보낸 저장(keepalive)의 응답을 아직 못 받았다. 뒤로가기 캐시로 돌아와
+ * 확인된 저장본(A)으로 되돌렸어도, 떠날 때 보낸 B가 나중에 커밋되면 서버에는 B가 남는다 —
+ * 건너뛰고 A의 버전을 돌려주면 게시가 같은 탭인데도 충돌로 실패한다. 그래서 더 큰 순번으로
+ * A를 실제로 다시 보낸다(서버는 같은 세션을 순번으로 판정하므로 B가 늦게 와도 지지 않는다).
+ */
+export function canSkipSave(s: SyncSnapshot & { leavePending: boolean }): boolean {
+  return s.current === s.saved && s.persisted && !s.uncertain && !s.leavePending;
 }
 
 /**

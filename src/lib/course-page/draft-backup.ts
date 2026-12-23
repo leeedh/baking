@@ -14,6 +14,10 @@ import { sameRevision } from './status';
  * 남긴 바로 그 탭일 때**다. 후자는 떠날 때 진행 중이던 같은 탭의 저장(B)이 나중에 커밋된
  * 경우다 — 백업(C)은 B 이후의 수정이므로 복구해야 맞다. 그 뒤 다른 창이 저장했다면 서버의
  * 편집 세션이 그 창으로 바뀌어 여전히 거부된다(서버의 저장 함수가 막는 것과 같은 규칙).
+ *
+ * 백업은 미게시 초안 전체라 **운영자별로** 둔다(키에 운영자 id) — 공용 브라우저에서 다른 운영자가
+ * 앞사람의 사본을 보거나 올리지 않게. 로그아웃하면 이 브라우저의 백업을 모두 지운다
+ * (`isDraftBackupKey`, AuthProvider).
  */
 export type DraftBackup = {
   /** 저장되지 않은 페이지 JSON. */
@@ -38,18 +42,26 @@ export type RestoreDecision = 'none' | 'restore' | 'discard-same' | 'discard-sta
 
 const PREFIX = 'course-page-draft-backup:';
 
-/** 이 클래스의 백업 키 접두사. 이 뒤에 세션 id가 붙는다. */
-export function draftBackupPrefix(courseId: string): string {
-  return `${PREFIX}${courseId}:`;
+/** 이 운영자·클래스의 백업 키 접두사. 이 뒤에 세션 id가 붙는다. */
+export function draftBackupPrefix(ownerId: string, courseId: string): string {
+  return `${PREFIX}u:${ownerId}:${courseId}:`;
 }
 
-export function draftBackupKey(courseId: string, session: string): string {
-  return `${draftBackupPrefix(courseId)}${session}`;
+export function draftBackupKey(ownerId: string, courseId: string, session: string): string {
+  return `${draftBackupPrefix(ownerId, courseId)}${session}`;
 }
 
-/** 탭별로 나누기 전의 옛 키(클래스당 한 칸). 열 때 지운다. */
-export function legacyDraftBackupKey(courseId: string): string {
-  return `${PREFIX}${courseId}`;
+/**
+ * 운영자를 가리지 않던 옛 키(클래스당 한 칸, 그리고 `클래스:세션`)인가. 누구의 사본인지 알 수
+ * 없으므로 열 때 지운다.
+ */
+export function isLegacyDraftBackupKey(key: string, courseId: string): boolean {
+  return key === `${PREFIX}${courseId}` || key.startsWith(`${PREFIX}${courseId}:`);
+}
+
+/** 상세페이지 백업 키인가(운영자·형식 무관) — 로그아웃 때 이 브라우저의 백업을 모두 지운다. */
+export function isDraftBackupKey(key: string): boolean {
+  return key.startsWith(PREFIX);
 }
 
 /** localStorage 원문을 검증해 읽는다. 형식이 어긋나면 null(버린다). */

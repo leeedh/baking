@@ -20,6 +20,11 @@ export default async function AdminCourseEditorPage({
   if (!data) notFound();
 
   return (
-    <CourseEditor course={data.course} initialLessons={data.lessons} initialPage={data.page} />
+    <CourseEditor
+      operatorId={profile.id}
+      course={data.course}
+      initialLessons={data.lessons}
+      initialPage={data.page}
+    />
   );
 }

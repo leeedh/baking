@@ -3,6 +3,8 @@ import {
   decideDraftRestore,
   draftBackupKey,
   draftBackupPrefix,
+  isDraftBackupKey,
+  isLegacyDraftBackupKey,
   needsSnapshot,
   parseDraftBackup,
   planRestore,
@@ -58,7 +60,7 @@ describe('decideDraftRestore', () => {
 describe('planRestore', () => {
   const server = { updatedAt: T1, session: null, json: '{"v":0}' };
   const entry = (session: string, backup: ReturnType<typeof b> | string | null) => ({
-    key: draftBackupKey('c1', session),
+    key: draftBackupKey('u1', 'c1', session),
     raw: backup === null ? null : typeof backup === 'string' ? backup : JSON.stringify(backup),
   });
 
@@ -96,9 +98,24 @@ describe('planRestore', () => {
     expect(plan.others.map((e) => e.backup.body)).toEqual(['{"v":"mine"}']);
   });
 
-  it('키는 클래스별 접두사 + 세션이다', () => {
-    expect(draftBackupKey('c1', ME).startsWith(draftBackupPrefix('c1'))).toBe(true);
-    expect(draftBackupKey('c1', ME)).not.toBe(draftBackupKey('c1', OTHER));
+  it('키는 운영자·클래스별 접두사 + 세션이다', () => {
+    expect(draftBackupKey('u1', 'c1', ME).startsWith(draftBackupPrefix('u1', 'c1'))).toBe(true);
+    expect(draftBackupKey('u1', 'c1', ME)).not.toBe(draftBackupKey('u1', 'c1', OTHER));
+    // 다른 운영자의 사본은 이 운영자의 목록에 잡히지 않는다.
+    expect(draftBackupKey('u2', 'c1', ME).startsWith(draftBackupPrefix('u1', 'c1'))).toBe(false);
+  });
+
+  it('옛 키(운영자 없음)만 옛 키로 본다 — 새 키와 겹치지 않는다', () => {
+    expect(isLegacyDraftBackupKey('course-page-draft-backup:c1', 'c1')).toBe(true);
+    expect(isLegacyDraftBackupKey(`course-page-draft-backup:c1:${ME}`, 'c1')).toBe(true);
+    expect(isLegacyDraftBackupKey(draftBackupKey('u1', 'c1', ME), 'c1')).toBe(false);
+    expect(isLegacyDraftBackupKey('course-page-draft-backup:c2', 'c1')).toBe(false);
+  });
+
+  it('로그아웃 때 지울 키 — 상세페이지 백업만, 형식·운영자 무관', () => {
+    expect(isDraftBackupKey(draftBackupKey('u1', 'c1', ME))).toBe(true);
+    expect(isDraftBackupKey('course-page-draft-backup:c1')).toBe(true);
+    expect(isDraftBackupKey('sb-xyz-auth-token')).toBe(false);
   });
 });
 

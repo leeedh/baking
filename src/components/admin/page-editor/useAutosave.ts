@@ -6,7 +6,7 @@ import { canSkipSave, coversCurrent, isSettledOnLeave } from '@/lib/course-page/
 import {
   draftBackupKey,
   draftBackupPrefix,
-  legacyDraftBackupKey,
+  isLegacyDraftBackupKey,
   needsSnapshot,
   parseDraftBackup,
   planRestore,
@@ -23,10 +23,13 @@ const KEEPALIVE_MAX_BYTES = 60 * 1024;
 /** flush가 '화면 = 확인된 저장본'을 맞추려고 다시 저장하는 최대 횟수. */
 const FLUSH_MAX_ATTEMPTS = 3;
 
-/** 이 클래스의 백업 키·원문 전부(탭별로 따로 저장돼 있다). */
-function listBackups(courseId: string): Array<{ key: string; raw: string | null }> {
+/** 이 운영자·클래스의 백업 키·원문 전부(탭별로 따로 저장돼 있다). */
+function listBackups(
+  ownerId: string,
+  courseId: string,
+): Array<{ key: string; raw: string | null }> {
   try {
-    const prefix = draftBackupPrefix(courseId);
+    const prefix = draftBackupPrefix(ownerId, courseId);
     const out: Array<{ key: string; raw: string | null }> = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
@@ -61,6 +64,20 @@ function writeBackup(key: string, body: string, base: string | null, session: st
 function removeBackup(key: string): void {
   try {
     window.localStorage.removeItem(key);
+  } catch {
+    // 위와 같음.
+  }
+}
+
+/** 운영자를 가리지 않던 옛 키를 지운다 — 누구의 사본인지 알 수 없다. */
+function removeLegacyBackups(courseId: string): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && isLegacyDraftBackupKey(key, courseId)) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
   } catch {
     // 위와 같음.
   }
@@ -136,6 +153,7 @@ async function putDraft(
  * 저장은 courses가 아니라 course_page_drafts만 쓰므로 공개 화면은 흔들리지 않는다.
  */
 export function useAutosave(
+  ownerId: string,
   courseId: string,
   page: CoursePage,
   initialUpdatedAt: string | null,
@@ -178,7 +196,7 @@ export function useAutosave(
   // 이 탭이 복구해 온 백업(이전 세션 것)의 키·본문. 복구분이 저장 확인되면 그 백업을 지운다.
   const restoredBackup = useRef<{ key: string; body: string } | null>(null);
   const [otherBackups, setOtherBackups] = useState<OtherBackup[]>([]);
-  const ownKey = draftBackupKey(courseId, session.current);
+  const ownKey = draftBackupKey(ownerId, courseId, session.current);
   const restoreRef = useRef(onRestore);
   restoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -240,6 +258,7 @@ export function useAutosave(
         saved: savedJson.current,
         persisted: persisted.current,
         uncertain: uncertain.current,
+        leavePending: leavingJson.current !== null,
       })
     ) {
       setState('saved');
@@ -350,7 +369,8 @@ export function useAutosave(
     leavingJson.current = current;
     void putDraft(courseId, req, fits).then((outcome) => {
       if (outcome.kind === 'ok') acknowledge(body, outcome.updatedAt, req.seq);
-      else uncertain.current = true;
+      // 같은 탭의 더 새 저장(돌아와서 다시 보낸 저장)이 이미 이겼다 — 실패가 아니다.
+      else if (!(outcome.kind === 'stale' && req.seq < ackSeq.current)) uncertain.current = true;
       if (leavingJson.current === body) leavingJson.current = null;
       // 뒤로가기 캐시로 돌아와 이 응답 전에 화면을 고쳤거나 되돌렸다면(변경 감지는 그때의
       // 저장본과 같아 보여 건너뛰었을 수 있다) 지금 화면을 다시 맞춘다. 페이지가 정말 사라졌다면
@@ -403,8 +423,8 @@ export function useAutosave(
   // 처음 열 때의 서버 초안(initialUpdatedAt·initialSession·savedJson 초기값)을 기준으로 한 번만 판정한다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회 판정
   useEffect(() => {
-    removeBackup(legacyDraftBackupKey(courseId));
-    const plan = planRestore(listBackups(courseId), {
+    removeLegacyBackups(courseId);
+    const plan = planRestore(listBackups(ownerId, courseId), {
       updatedAt: initialUpdatedAt,
       session: initialSession,
       json: savedJson.current,
@@ -418,7 +438,7 @@ export function useAutosave(
     } else if (plan.restore) {
       removeBackup(plan.restore.key);
     }
-  }, [courseId]);
+  }, [ownerId, courseId]);
 
   /** 다른 사본으로 바꾼다 — 먼저 지금 화면을 저장하고 사본으로도 남겨 다시 고를 수 있게 한다. */
   const applyOtherBackup = useCallback(
@@ -439,12 +459,12 @@ export function useAutosave(
       // 세션을 새로 만드는 이유: 이 탭 세션으로 남기면 다음에 열 때 '같은 탭의 선행 저장'으로 보고
       // 자동 복구해 바꾼 내용을 도로 덮는다.
       const outgoing = JSON.stringify(latest.current);
-      const existing = listBackups(courseId)
+      const existing = listBackups(ownerId, courseId)
         .map((b) => parseDraftBackup(b.raw)?.body)
         .filter((b): b is string => typeof b === 'string');
       if (needsSnapshot(outgoing, body, existing)) {
         const snapshotSession = randomId();
-        const snapshotKey = draftBackupKey(courseId, snapshotSession);
+        const snapshotKey = draftBackupKey(ownerId, courseId, snapshotSession);
         writeBackup(snapshotKey, outgoing, revision, snapshotSession);
         const written = readBackup(snapshotKey);
         // 저장 공간이 없어 사본을 못 남겼다 — 지금 화면을 잃게 되므로 바꾸지 않는다.
@@ -464,7 +484,7 @@ export function useAutosave(
         setOtherBackups((list) => list.filter((b) => b.key !== key));
       }
     },
-    [courseId, adoptBackup, save],
+    [ownerId, courseId, adoptBackup, save],
   );
 
   const discardOtherBackup = useCallback((key: string) => {

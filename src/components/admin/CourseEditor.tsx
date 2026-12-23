@@ -1,5 +1,6 @@
 'use client';
 
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { useAdminMutation } from '@/hooks/useAdminMutation';
 import { Link } from '@/i18n/navigation';
@@ -50,10 +51,13 @@ const SAVE_LABEL: Record<SaveState, string> = {
 const PANEL = 'bg-white rounded-2xl border border-brown-light shadow-sm p-6';
 
 export default function CourseEditor({
+  operatorId,
   course,
   initialLessons,
   initialPage,
 }: {
+  /** 백업을 운영자별로 나누는 키(공용 브라우저에서 다른 운영자의 사본을 보지 않게). */
+  operatorId: string;
   course: AdminCourseInfo;
   initialLessons: AdminLesson[];
   initialPage: AdminCoursePage;
@@ -68,7 +72,10 @@ export default function CourseEditor({
   const [uploading, setUploading] = useState(0);
   // 팝업이 막혀 미리보기 창을 못 열었을 때의 주소 — 편집기 탭을 옮기지 않고 링크로 내준다.
   const [blockedPreviewUrl, setBlockedPreviewUrl] = useState<string | null>(null);
+  // 버리기를 확인 중인 사본의 키 — 그 사본이 이 수정의 유일한 사본일 수 있어 한 번 더 묻는다.
+  const [discardKey, setDiscardKey] = useState<string | null>(null);
   const autosave = useAutosave(
+    operatorId,
     course.id,
     page,
     initialPage.draftUpdatedAt,
@@ -426,7 +433,7 @@ export default function CourseEditor({
                       </button>
                       <button
                         type="button"
-                        onClick={() => autosave.discardOtherBackup(b.key)}
+                        onClick={() => setDiscardKey(b.key)}
                         className="min-h-11 px-3 rounded-lg text-xs font-bold text-brown-medium hover:text-terracotta-deep cursor-pointer"
                       >
                         버리기
@@ -436,6 +443,18 @@ export default function CourseEditor({
                 </ul>
               </section>
             )}
+            <ConfirmDialog
+              open={discardKey !== null}
+              title="이 수정본을 버릴까요?"
+              description="저장되지 못한 수정의 유일한 사본일 수 있습니다. 버리면 되돌릴 수 없습니다."
+              confirmLabel="버리기"
+              destructive
+              onConfirm={() => {
+                if (discardKey) autosave.discardOtherBackup(discardKey);
+                setDiscardKey(null);
+              }}
+              onCancel={() => setDiscardKey(null)}
+            />
             <PageSectionsEditor
               courseId={course.id}
               page={page}

@@ -4,17 +4,23 @@ import { canSkipSave, coversCurrent, isSettledOnLeave } from './autosave-policy'
 const base = { current: 'A', saved: 'A', persisted: true, uncertain: false };
 
 describe('canSkipSave', () => {
+  const skip = { ...base, leavePending: false };
+
   it('확인된 저장본과 같고 서버 상태가 확실하면 건너뛴다', () => {
-    expect(canSkipSave(base)).toBe(true);
+    expect(canSkipSave(skip)).toBe(true);
   });
 
   it('B 저장의 응답을 잃은 뒤 A로 되돌렸다 — 서버에 B가 있을 수 있으니 다시 보낸다', () => {
-    expect(canSkipSave({ ...base, uncertain: true })).toBe(false);
+    expect(canSkipSave({ ...skip, uncertain: true })).toBe(false);
   });
 
   it('내용이 다르거나 초안 행이 없으면 보낸다', () => {
-    expect(canSkipSave({ ...base, current: 'B' })).toBe(false);
-    expect(canSkipSave({ ...base, persisted: false })).toBe(false);
+    expect(canSkipSave({ ...skip, current: 'B' })).toBe(false);
+    expect(canSkipSave({ ...skip, persisted: false })).toBe(false);
+  });
+
+  it('떠날 때 보낸 B가 아직 응답 전인데 A로 되돌렸다 — 건너뛰지 않고 A를 다시 보낸다', () => {
+    expect(canSkipSave({ ...skip, leavePending: true })).toBe(false);
   });
 });
 
