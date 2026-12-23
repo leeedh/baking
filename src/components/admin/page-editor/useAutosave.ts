@@ -72,6 +72,18 @@ function removeBackup(key: string): void {
   }
 }
 
+/**
+ * 판정할 때 읽은 원문 그대로일 때만 지운다 — 판정과 삭제 사이에 다른 탭이 같은 키에 더 새
+ * 수정을 써 넣었으면 그건 판정하지 않은 사본이므로 남긴다(그 탭의 유일한 사본일 수 있다).
+ */
+function removeBackupIfUnchanged(key: string, raw: string | null): void {
+  try {
+    if (window.localStorage.getItem(key) === raw) window.localStorage.removeItem(key);
+  } catch {
+    // 위와 같음.
+  }
+}
+
 /** 운영자를 가리지 않던 옛 키를 지운다 — 누구의 사본인지 알 수 없다. */
 function removeLegacyBackups(courseId: string): void {
   try {
@@ -438,19 +450,21 @@ export function useAutosave(
   // biome-ignore lint/correctness/useExhaustiveDependencies: 마운트 시 1회 판정
   useEffect(() => {
     removeLegacyBackups(courseId);
-    const plan = planRestore(listBackups(ownerId, courseId), {
+    const listed = listBackups(ownerId, courseId);
+    const seen = new Map(listed.map((b) => [b.key, b.raw]));
+    const plan = planRestore(listed, {
       updatedAt: initialUpdatedAt,
       session: initialSession,
       json: savedJson.current,
     });
-    for (const key of plan.drop) removeBackup(key);
+    for (const key of plan.drop) removeBackupIfUnchanged(key, seen.get(key) ?? null);
     setOtherBackups(
       plan.others.map((e) => ({ key: e.key, savedAt: e.backup.savedAt, stale: e.stale })),
     );
     if (plan.restore && adoptBackup(plan.restore.key, plan.restore.backup.body)) {
       toast({ tone: 'info', message: '저장되지 않았던 상세페이지 수정을 복구했습니다.' });
     } else if (plan.restore) {
-      removeBackup(plan.restore.key);
+      removeBackupIfUnchanged(plan.restore.key, seen.get(plan.restore.key) ?? null);
     }
   }, [ownerId, courseId]);
 

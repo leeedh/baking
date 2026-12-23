@@ -95,7 +95,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .eq('id', course.id)
     .maybeSingle();
   if (recheckError || !still) {
-    await admin.storage.from(COURSE_IMAGE_BUCKET).remove([path]);
+    const { error: removeError } = await admin.storage.from(COURSE_IMAGE_BUCKET).remove([path]);
+    // 클래스가 지워졌는데 이 사진을 못 지웠다 — 삭제 쪽 정리 작업은 업로드가 끝나기 전에 빈
+    // 접두어를 보고 이미 끝났을 수 있다. 그러면 공개 사진이 영영 남으니 정리 작업을 다시 남긴다
+    // (이미 남은 작업이 있으면 그대로 둔다).
+    if (removeError && !recheckError) {
+      const { error: enqueueError } = await admin
+        .from('storage_cleanup_jobs')
+        .upsert(
+          { bucket: COURSE_IMAGE_BUCKET, prefix: pageImagePrefix(course.id) },
+          { onConflict: 'bucket,prefix', ignoreDuplicates: true },
+        );
+      if (enqueueError) {
+        console.error('[page-image] 고아 사진 정리 작업을 남기지 못함', path, enqueueError.message);
+      }
+    }
     if (recheckError) {
       return problemWithCause(
         500,

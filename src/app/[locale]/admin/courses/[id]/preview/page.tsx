@@ -58,7 +58,8 @@ export default async function AdminCoursePreviewPage({
   return (
     <>
       {/* 운영자 전용 화면이라 안내 문구는 한국어 리터럴이다(운영자 콘솔 — i18n 범위 밖). */}
-      <p className="sticky top-0 z-50 bg-brown text-cream text-xs font-semibold text-center px-4 py-2.5">
+      {/* 고정하지 않는다 — 사이트 헤더(sticky, z-40)와 같은 top-0에 겹쳐 메뉴 버튼을 가렸다. */}
+      <p className="bg-brown text-cream text-xs font-semibold text-center px-4 py-2.5">
         작성본 미리보기 — 아직 게시하지 않은 수정 내용도 보입니다. 결제·재생 버튼은 동작하지
         않습니다.
       </p>
