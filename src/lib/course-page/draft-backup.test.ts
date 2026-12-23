@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allowDraftBackups,
+  blockDraftBackups,
   decideDraftRestore,
   draftBackupKey,
   draftBackupPrefix,
+  draftBackupsBlocked,
   isDraftBackupKey,
   isLegacyDraftBackupKey,
   needsSnapshot,
@@ -116,6 +119,16 @@ describe('planRestore', () => {
     expect(isDraftBackupKey(draftBackupKey('u1', 'c1', ME))).toBe(true);
     expect(isDraftBackupKey('course-page-draft-backup:c1')).toBe(true);
     expect(isDraftBackupKey('sb-xyz-auth-token')).toBe(false);
+  });
+});
+
+describe('로그아웃 뒤 백업 쓰기 차단', () => {
+  it('로그아웃이 닫고 다시 로그인하면 연다', () => {
+    expect(draftBackupsBlocked()).toBe(false);
+    blockDraftBackups();
+    expect(draftBackupsBlocked()).toBe(true);
+    allowDraftBackups();
+    expect(draftBackupsBlocked()).toBe(false);
   });
 });
 

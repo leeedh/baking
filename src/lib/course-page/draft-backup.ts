@@ -64,6 +64,26 @@ export function isDraftBackupKey(key: string): boolean {
   return key.startsWith(PREFIX);
 }
 
+/**
+ * 로그아웃 뒤 백업 쓰기 차단. 로그아웃이 백업을 지운 직후 헤더가 다른 화면으로 옮기면 편집기의
+ * 언마운트(떠날 때 저장)나 늦게 끝난 사진 업로드가 미게시 초안을 **다시 써 넣는다** — 그 PUT은
+ * 이미 인증이 없어 성공 응답으로 지워지지도 않는다. 그래서 로그아웃이 먼저 이 문을 닫고, 다시
+ * 로그인할 때(SIGNED_IN) 연다. 페이지를 새로 읽으면 열린 상태로 시작한다.
+ */
+let backupsBlocked = false;
+
+export function blockDraftBackups(): void {
+  backupsBlocked = true;
+}
+
+export function allowDraftBackups(): void {
+  backupsBlocked = false;
+}
+
+export function draftBackupsBlocked(): boolean {
+  return backupsBlocked;
+}
+
 /** localStorage 원문을 검증해 읽는다. 형식이 어긋나면 null(버린다). */
 export function parseDraftBackup(raw: string | null): DraftBackup | null {
   if (!raw) return null;

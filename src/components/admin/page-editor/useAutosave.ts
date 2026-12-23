@@ -6,6 +6,7 @@ import { canSkipSave, coversCurrent, isSettledOnLeave } from '@/lib/course-page/
 import {
   draftBackupKey,
   draftBackupPrefix,
+  draftBackupsBlocked,
   isLegacyDraftBackupKey,
   needsSnapshot,
   parseDraftBackup,
@@ -54,6 +55,8 @@ function readBackupBody(key: string): string | null {
 }
 
 function writeBackup(key: string, body: string, base: string | null, session: string): void {
+  // 로그아웃 뒤에는 쓰지 않는다(draft-backup.ts의 blockDraftBackups 참조).
+  if (draftBackupsBlocked()) return;
   try {
     window.localStorage.setItem(key, JSON.stringify({ body, base, session, savedAt: Date.now() }));
   } catch {
@@ -216,6 +219,21 @@ export function useAutosave(
     };
   }, []);
 
+  /**
+   * 화면이 서버와 맞춰졌다 — 이 탭의 백업과 이 탭이 복구해 온 백업을 지운다. 복구분은 그사이
+   * 다른 탭이 같은 키에 새로 쓰지 않았을 때만(본문이 그대로일 때만) 지운다. 저장 응답뿐 아니라
+   * 복구한 뒤 원래대로 되돌려 저장을 건너뛴 경우에도 불러야 한다 — 안 그러면 다음에 열 때
+   * 되돌린 수정이 다시 복구돼 자동저장된다.
+   */
+  const retireBackups = useCallback(() => {
+    removeBackup(ownKey);
+    const restored = restoredBackup.current;
+    if (restored && readBackupBody(restored.key) === restored.body) {
+      removeBackup(restored.key);
+    }
+    restoredBackup.current = null;
+  }, [ownKey]);
+
   /** 응답 반영 — 더 새 순번이 이미 확인됐으면(순서가 뒤바뀐 늦은 응답) 버린다. */
   const acknowledge = useCallback(
     (body: string, updatedAt: string, at: number): boolean => {
@@ -229,17 +247,10 @@ export function useAutosave(
       setDraftUpdatedAt(updatedAt);
       // 화면 전체가 서버에 확인됐다 — 이 탭의 백업과 이 탭이 복구해 온 백업은 더 필요 없다.
       // 다른 탭의 백업은 키가 달라 건드리지 않는다.
-      if (JSON.stringify(latest.current) === body) {
-        removeBackup(ownKey);
-        const restored = restoredBackup.current;
-        if (restored && readBackupBody(restored.key) === restored.body) {
-          removeBackup(restored.key);
-        }
-        restoredBackup.current = null;
-      }
+      if (JSON.stringify(latest.current) === body) retireBackups();
       return true;
     },
-    [ownKey],
+    [retireBackups],
   );
 
   // 순환 참조(saveNow ↔ schedule)를 ref로 끊는다.
@@ -261,6 +272,8 @@ export function useAutosave(
         leavePending: leavingJson.current !== null,
       })
     ) {
+      // 복구한 뒤 되돌려 서버와 같아졌다 — 복구해 온 백업도 은퇴시킨다.
+      retireBackups();
       setState('saved');
       return ackUpdatedAt.current;
     }
@@ -291,7 +304,7 @@ export function useAutosave(
     setError(outcome.message);
     setState('error');
     return null;
-  }, [courseId, acknowledge, nextRequest]);
+  }, [courseId, acknowledge, nextRequest, retireBackups]);
 
   const save = useCallback((): Promise<string | null> => {
     const next = queue.current.then(saveNow, saveNow);
@@ -351,8 +364,9 @@ export function useAutosave(
     });
     if (settled) {
       // 서버와 맞춰진 채로 떠난다 — 이 탭이 전에 남긴 백업(예: 한도 초과로 keepalive를 생략하고
-      // 떠났다가 뒤로가기로 돌아와 되돌린 경우)은 낡았으니 지운다. 다른 탭의 백업은 키가 다르다.
-      removeBackup(ownKey);
+      // 떠났다가 뒤로가기로 돌아와 되돌린 경우)은 낡았으니 지운다. 복구해 와서 되돌린 백업도
+      // 함께 은퇴시킨다. 다른 탭의 백업은 키가 다르다.
+      retireBackups();
       return;
     }
     if (current === leavingJson.current) return;
@@ -382,7 +396,7 @@ export function useAutosave(
         setState('saved');
       }
     });
-  }, [courseId, ownKey, acknowledge, nextRequest]);
+  }, [courseId, ownKey, acknowledge, nextRequest, retireBackups]);
 
   /**
    * 화면을 떠난 뒤(언마운트)에 도착한 변경 — 예: 떠나기 전에 시작한 사진 업로드가 끝났다.
