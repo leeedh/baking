@@ -10,7 +10,8 @@
     "dashboard": "운영대시보드",
     "login": "로그인 / 회원가입",
     "logout": "로그아웃",
-    "student": "수강생"
+    "student": "수강생",
+    "admin": "운영자"
   },
   "hero": {
     "sloganLine1": "완벽한 텍스처를 향한",

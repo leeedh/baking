@@ -10,7 +10,8 @@
     "dashboard": "Admin Dashboard",
     "login": "Sign In / Register",
     "logout": "Sign Out",
-    "student": "Student"
+    "student": "Student",
+    "admin": "Admin"
   },
   "hero": {
     "sloganLine1": "Toward a Flawless Texture,",

@@ -58,8 +58,10 @@ export default function Header() {
   const locale = useLocale();
   const pathname = usePathname();
   const router = useRouter();
-  const { isLoggedIn, isAdmin, user, signOut } = useAuth();
+  const { isLoggedIn, isAdmin, profile, user, signOut } = useAuth();
   const userEmail = user?.email ?? '';
+  // 로그인 직후 profile이 오기 전에는 역할을 모른다 — 운영자에게 '수강생'이 번쩍이지 않게 비워 둔다.
+  const roleLabel = profile ? t(isAdmin ? 'nav.admin' : 'nav.student') : '\u00a0';
 
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -131,7 +133,7 @@ export default function Header() {
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
           mobile
             ? 'w-full text-left px-4 py-2.5 min-h-[44px] flex items-center gap-1.5 text-xs font-bold'
-            : 'px-3 py-2 flex items-center gap-1',
+            : 'px-1.5 xl:px-3 py-2 flex items-center gap-1',
           admin
             ? active
               ? cn(
@@ -186,7 +188,7 @@ export default function Header() {
         <nav
           id="header-nav-desktop"
           aria-label={t('nav.mainMenu')}
-          className="hidden md:flex items-center gap-2 lg:gap-6 font-sans text-xs sm:text-sm font-medium"
+          className="hidden lg:flex items-center gap-1 xl:gap-3 2xl:gap-6 font-sans text-xs sm:text-sm font-medium"
         >
           {items.map((item) => (
             <NavLink key={item.key} item={item} mobile={false} />
@@ -223,12 +225,21 @@ export default function Header() {
 
           {/* Desktop Auth Controls */}
           {isLoggedIn ? (
-            <div className="hidden md:flex items-center gap-2">
-              <div className="flex flex-col items-end">
-                <span className="text-[11px] text-brown-medium">{t('nav.student')}</span>
-                <span className="text-xs font-semibold text-brown">{userEmail}</span>
+            <div className="hidden lg:flex items-center gap-2">
+              {/* 글자 열은 xl부터 — lg에서는 메뉴가 먼저다. 긴 이메일이 막대를 밀지 않게 폭을 묶는다. */}
+              <div className="hidden xl:flex flex-col items-end">
+                <span className="text-[11px] text-brown-medium">{roleLabel}</span>
+                <span
+                  className="max-w-36 truncate text-xs font-semibold text-brown"
+                  title={userEmail}
+                >
+                  {userEmail}
+                </span>
               </div>
-              <div className="w-8 h-8 rounded-full bg-gold/10 border border-gold/30 flex items-center justify-center text-gold-deep">
+              <div
+                title={userEmail}
+                className="w-8 h-8 rounded-full bg-gold/10 border border-gold/30 flex items-center justify-center text-gold-deep"
+              >
                 <User size={16} />
               </div>
               <button
@@ -247,7 +258,7 @@ export default function Header() {
               href="/login"
               id="nav-login-cta"
               onClick={() => setIsOpen(false)}
-              className="hidden md:flex px-4 py-2 bg-brown text-white text-xs font-medium rounded-lg hover:bg-terracotta transition-[color,background-color,border-color,box-shadow,opacity,transform] cursor-pointer items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="hidden lg:flex px-4 py-2 bg-brown text-white text-xs font-medium rounded-lg hover:bg-terracotta transition-[color,background-color,border-color,box-shadow,opacity,transform] cursor-pointer items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <LogIn size={14} />
               {t('nav.login')}
@@ -260,7 +271,7 @@ export default function Header() {
               href="/my-classes"
               onClick={() => setIsOpen(false)}
               aria-label={t('nav.myclasses')}
-              className="md:hidden w-8 h-8 rounded-full bg-gold/10 border border-gold/30 flex items-center justify-center text-gold-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="lg:hidden w-8 h-8 rounded-full bg-gold/10 border border-gold/30 flex items-center justify-center text-gold-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <User size={14} />
             </Link>
@@ -272,7 +283,7 @@ export default function Header() {
             ref={toggleRef}
             id="mobile-menu-toggle"
             onClick={() => setIsOpen(!isOpen)}
-            className="md:hidden p-1.5 sm:p-2 text-brown border border-brown-light rounded-lg hover:bg-brown-light/40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="lg:hidden p-1.5 sm:p-2 text-brown border border-brown-light rounded-lg hover:bg-brown-light/40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             aria-label="Toggle navigation"
             aria-expanded={isOpen}
             aria-controls="mobile-nav-panel"
@@ -288,7 +299,7 @@ export default function Header() {
           id="mobile-nav-panel"
           ref={panelRef}
           tabIndex={-1}
-          className="md:hidden mt-3 pt-3 pb-2 border-t border-brown-light flex flex-col gap-1.5 animate-slide-in-from-top focus-visible:outline-none"
+          className="lg:hidden mt-3 pt-3 pb-2 border-t border-brown-light flex flex-col gap-1.5 animate-slide-in-from-top focus-visible:outline-none"
         >
           {items.map((item) => (
             <NavLink key={item.key} item={item} mobile />
@@ -301,7 +312,7 @@ export default function Header() {
             <div className="px-4 py-2 flex flex-col gap-2">
               <div className="flex flex-col">
                 <span className="text-[11px] text-brown-medium">
-                  {t('nav.student')} {t('nav.accountSuffix')}
+                  {roleLabel} {t('nav.accountSuffix')}
                 </span>
                 <span className="text-xs font-semibold text-brown truncate">{userEmail}</span>
               </div>
