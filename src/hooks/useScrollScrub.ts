@@ -53,6 +53,11 @@ interface ScrollScrubResult {
    */
   reduced: boolean;
   /**
+   * 영상 로딩에 실패해 정적 배치로 내려앉았거나, CSS가 스크럽 배치를 켤 수 없는
+   * 브라우저인가. SSR이 이미 스크럽 배치를 그리므로 `active`와 달리 **꺼야 할 때만** true다.
+   */
+  failed: boolean;
+  /**
    * 진단값을 읽는다. **상태가 아니라 함수다** — 이 값들은 로딩 중 수시로 바뀌는데
    * 상태로 올리면 프레임당 리렌더 금지 규약(아래)을 우회로 깨게 된다. 호출부가
    * 필요할 때만(디버그 배지에서 1초 간격으로) 폴링한다.
@@ -108,6 +113,7 @@ export function useScrollScrub({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [active, setActive] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // 콜백이 매 렌더 새로 만들어져도 효과가 재실행되지 않게 ref로 흘려보낸다.
   const onFrameRef = useRef(onFrame);
@@ -132,6 +138,14 @@ export function useScrollScrub({
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setReduced(true);
       diagRef.current.reason = 'prefers-reduced-motion';
+      return;
+    }
+
+    // 스크럽 배치는 `landing.css`가 `(scripting: enabled)` 안에서 켠다. 이 미디어 쿼리를
+    // 모르는 브라우저는 정적 배치에 머무는데, 거기에 카피 투명도를 쓰면 문구가 사라진다.
+    if (!window.matchMedia('(scripting: enabled)').matches) {
+      setFailed(true);
+      diagRef.current.reason = 'scripting media query unsupported';
       return;
     }
 
@@ -252,6 +266,7 @@ export function useScrollScrub({
       note('degraded', reason);
       teardown();
       setActive(false);
+      setFailed(true);
     };
 
     /** 버퍼가 늘고 있으면 기다리고, 멈췄으면 한 번 재시도한 뒤 강등한다. */
@@ -361,5 +376,5 @@ export function useScrollScrub({
     return teardown;
   }, [duration, fps, smoothing]);
 
-  return { trackRef, videoRef, active, reduced, readDiagnostics };
+  return { trackRef, videoRef, active, reduced, failed, readDiagnostics };
 }

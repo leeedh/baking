@@ -157,7 +157,11 @@ export default function StudentArchive() {
                       <span className="text-[11px] font-bold text-brown truncate">
                         {copy?.studentName}
                       </span>
-                      <div className="flex text-gold-deep shrink-0" aria-label={t('ratingAria')}>
+                      <div
+                        role="img"
+                        className="flex text-gold-deep shrink-0"
+                        aria-label={t('ratingAria')}
+                      >
                         <Star size={10} className="fill-current" />
                         <Star size={10} className="fill-current" />
                         <Star size={10} className="fill-current" />

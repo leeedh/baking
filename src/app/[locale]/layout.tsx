@@ -10,6 +10,9 @@ import { getTranslations } from 'next-intl/server';
 import { getMessages, setRequestLocale } from 'next-intl/server';
 import { Fraunces } from 'next/font/google';
 import { notFound } from 'next/navigation';
+// Pretendard 가변 폰트 dynamic subset — 화면에 쓰인 글자 조각만 받는다. 전체 버전 5개 굵기(약 3.8MB)가
+// 모바일 LCP를 23초로 늘렸다(Lighthouse 실측).
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import '../globals.css';
 
 const fraunces = Fraunces({
