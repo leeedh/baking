@@ -403,7 +403,7 @@ export default function CourseEditor({
           </ul>
         </nav>
 
-        <main className="flex-[999_1_560px] min-w-0">
+        <div className="flex-[999_1_560px] min-w-0">
           <div hidden={menu !== 'info'} className="space-y-6">
             <section className={PANEL}>
               <h2 className="font-serif text-lg font-bold text-brown mb-4">기본정보</h2>
@@ -447,7 +447,9 @@ export default function CourseEditor({
                         title={
                           uploading > 0 ? '사진 업로드가 끝난 뒤 바꿀 수 있습니다.' : undefined
                         }
-                        onClick={() => void autosave.applyOtherBackup(b.key)}
+                        onClick={() =>
+                          void autosave.applyOtherBackup(b.key, () => uploadingNow.current > 0)
+                        }
                         className="min-h-11 px-3 rounded-lg border border-brown-light bg-white text-xs font-bold hover:border-terracotta cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         이 수정본으로 바꾸기
@@ -560,7 +562,7 @@ export default function CourseEditor({
               {published ? '클래스를 초안으로 내리기' : '클래스 공개하기'}
             </button>
           </section>
-        </main>
+        </div>
       </div>
     </div>
   );

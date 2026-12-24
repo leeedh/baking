@@ -468,9 +468,13 @@ export function useAutosave(
     }
   }, [ownerId, courseId]);
 
-  /** 다른 사본으로 바꾼다 — 먼저 지금 화면을 저장하고 사본으로도 남겨 다시 고를 수 있게 한다. */
+  /**
+   * 다른 사본으로 바꾼다 — 먼저 지금 화면을 저장하고 사본으로도 남겨 다시 고를 수 있게 한다.
+   * `uploadsPending`은 저장을 기다린 뒤 다시 묻는다 — 그 사이 시작된 사진 업로드가 끝나면
+   * 바꾼 사본 쪽에 붙어 버리므로, 진행 중이면 바꾸지 않는다.
+   */
   const applyOtherBackup = useCallback(
-    async (key: string): Promise<void> => {
+    async (key: string, uploadsPending?: () => boolean): Promise<void> => {
       const body = readBackupBody(key);
       if (!body) {
         setOtherBackups((list) => list.filter((b) => b.key !== key));
@@ -482,6 +486,12 @@ export function useAutosave(
       }
       const revision = await save();
       if (!revision) return;
+      if (uploadsPending?.()) {
+        setError(
+          '사진을 올리는 중이라 사본을 바꾸지 않았습니다. 업로드가 끝난 뒤 다시 골라 주세요.',
+        );
+        return;
+      }
       // 서버 초안은 한 행뿐이다 — 바꾼 사본이 자동저장되면 지금 화면은 서버에서도 사라진다.
       // 그래서 바꾸기 전에 지금 화면을 새 사본(별도 세션 키)으로 남겨 목록에서 다시 고를 수 있게 한다.
       // 세션을 새로 만드는 이유: 이 탭 세션으로 남기면 다음에 열 때 '같은 탭의 선행 저장'으로 보고
