@@ -55,12 +55,15 @@ export default function CourseEditor({
   course,
   initialLessons,
   initialPage,
+  categories,
 }: {
   /** 백업을 운영자별로 나누는 키(공용 브라우저에서 다른 운영자의 사본을 보지 않게). */
   operatorId: string;
   course: AdminCourseInfo;
   initialLessons: AdminLesson[];
   initialPage: AdminCoursePage;
+  /** 기본정보에서 고를 수 있는 카테고리. */
+  categories: string[];
 }) {
   const locale = useLocale();
   const lessons = initialLessons;
@@ -407,7 +410,7 @@ export default function CourseEditor({
           <div hidden={menu !== 'info'} className="space-y-6">
             <section className={PANEL}>
               <h2 className="font-serif text-lg font-bold text-brown mb-4">기본정보</h2>
-              <CourseInfoForm course={course} part="info" />
+              <CourseInfoForm course={course} part="info" categories={categories} />
             </section>
             <section className={PANEL}>
               <h2 className="font-serif text-lg font-bold text-brown mb-1">커버 이미지</h2>

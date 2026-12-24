@@ -173,7 +173,6 @@ export default function DetailScreen({
               <h4 className="text-sm font-bold text-brown">
                 {t('chefName', { name: cls.instructor })}
               </h4>
-              <p className="text-xs text-brown-medium mt-0.5">{cls.instructorTitle}</p>
             </div>
           </div>
         </div>

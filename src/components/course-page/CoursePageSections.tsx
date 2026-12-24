@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 import type { Tone } from '@/lib/course-page/schema';
 import { TONE_STYLES } from '@/lib/course-page/tones';
 import type { SectionView } from '@/lib/course-page/view';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, ImagePlus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useId, useState } from 'react';
 
@@ -23,9 +23,11 @@ import { type ReactNode, useId, useState } from 'react';
 interface Props {
   sections: SectionView[];
   renderAuto: (type: 'hero' | 'curriculum', tone: Tone) => ReactNode;
+  /** 편집기 미리보기에서 예시 내용에 붙이는 표시. 수강생 화면은 넘기지 않는다. */
+  sampleLabel?: string;
 }
 
-export default function CoursePageSections({ sections, renderAuto }: Props) {
+export default function CoursePageSections({ sections, renderAuto, sampleLabel }: Props) {
   return (
     <div className="@container space-y-6">
       {sections.map((s) => {
@@ -34,10 +36,11 @@ export default function CoursePageSections({ sections, renderAuto }: Props) {
         }
         return (
           <SectionFrame key={s.type} tone={s.tone}>
+            {s.sample && sampleLabel && <SampleBadge label={sampleLabel} />}
             {s.type === 'gallery' && <Gallery section={s} />}
             {s.type === 'skills' && <Skills section={s} />}
             {s.type === 'audience' && <Audience section={s} />}
-            {s.type === 'materials' && <Materials section={s} />}
+            {s.type === 'materials' && <Materials section={s} sampleLabel={sampleLabel} />}
             {s.type === 'faq' && <Faq section={s} />}
           </SectionFrame>
         );
@@ -70,6 +73,29 @@ export function SectionFrame({
     >
       {children}
     </section>
+  );
+}
+
+function SampleBadge({ label }: { label: string }) {
+  return (
+    <p className="mb-3 inline-block rounded-full border border-dashed border-current px-2.5 py-0.5 text-[11px] font-bold opacity-70">
+      {label}
+    </p>
+  );
+}
+
+/** 아직 올리지 않은 사진 자리(편집기 미리보기 전용). */
+function PhotoPlaceholder({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        'grid place-items-center rounded-xl border-2 border-dashed border-current opacity-40',
+        className,
+      )}
+    >
+      <ImagePlus size={28} />
+    </div>
   );
 }
 
@@ -118,12 +144,16 @@ function Gallery({ section }: { section: Of<'gallery'> }) {
             )}
           >
             <figure className="space-y-2">
-              <img
-                src={p.url}
-                alt={p.alt}
-                loading="lazy"
-                className="w-full aspect-[4/3] object-cover rounded-xl"
-              />
+              {p.url ? (
+                <img
+                  src={p.url}
+                  alt={p.alt}
+                  loading="lazy"
+                  className="w-full aspect-[4/3] object-cover rounded-xl"
+                />
+              ) : (
+                <PhotoPlaceholder className="w-full aspect-[4/3]" />
+              )}
               {p.caption && (
                 <figcaption className={cn('text-xs break-keep', tone.sub)}>{p.caption}</figcaption>
               )}
@@ -138,7 +168,8 @@ function Gallery({ section }: { section: Of<'gallery'> }) {
 function Skills({ section }: { section: Of<'skills'> }) {
   const t = useTranslations('detail.sections');
   const tone = TONE_STYLES[section.tone];
-  const showPhoto = section.variant !== 'list' && !!section.photoUrl;
+  const showPhoto =
+    section.variant !== 'list' && (!!section.photoUrl || !!section.photoPlaceholder);
   return (
     <>
       <Heading tone={section.tone} eyebrow={t('skillsEyebrow')}>
@@ -158,6 +189,9 @@ function Skills({ section }: { section: Of<'skills'> }) {
             className="w-full @md:w-2/5 aspect-[4/3] @md:aspect-auto object-cover rounded-xl"
           />
         )}
+        {showPhoto && !section.photoUrl && (
+          <PhotoPlaceholder className="w-full @md:w-2/5 aspect-[4/3] @md:aspect-auto" />
+        )}
         <ol className="flex-1 space-y-4">
           {section.items.map((item, i) => (
             <li key={`${i}-${item.name}`} className="flex gap-3">
@@ -168,9 +202,15 @@ function Skills({ section }: { section: Of<'skills'> }) {
               </span>
               <div className="space-y-1">
                 <p className="text-sm font-bold break-keep">{item.name}</p>
-                {item.desc && (
-                  <p className={cn('text-xs leading-relaxed break-keep', tone.sub)}>{item.desc}</p>
-                )}
+                {[item.desc, ...(item.moreDescs ?? [])].filter(Boolean).map((line, j) => (
+                  <p
+                    // 같은 문구가 반복될 수 있어 위치를 함께 쓴다.
+                    key={`${j}-${line}`}
+                    className={cn('text-xs leading-relaxed break-keep', tone.sub)}
+                  >
+                    {line}
+                  </p>
+                ))}
               </div>
             </li>
           ))}
@@ -216,13 +256,17 @@ function Audience({ section }: { section: Of<'audience'> }) {
   );
 }
 
-function Materials({ section }: { section: Of<'materials'> }) {
+function Materials({ section, sampleLabel }: { section: Of<'materials'>; sampleLabel?: string }) {
   const t = useTranslations('detail.sections');
   const tone = TONE_STYLES[section.tone];
   const groups = [
     { key: 'required', label: t('materialsRequired'), items: section.required },
     { key: 'optional', label: t('materialsOptional'), items: section.optional },
-  ].filter((g) => g.items.length > 0);
+  ].filter((g) => g.items.length > 0) as Array<{
+    key: 'required' | 'optional';
+    label: string;
+    items: string[];
+  }>;
   return (
     <>
       <Heading tone={section.tone} eyebrow={t('materialsEyebrow')}>
@@ -237,6 +281,10 @@ function Materials({ section }: { section: Of<'materials'> }) {
         {groups.map((g) => (
           <div key={g.key} className="space-y-2">
             <h3 className={cn('text-xs font-bold', tone.accent)}>{g.label}</h3>
+            {/* 두 묶음이 모두 예시면 섹션 표시 하나로 충분하다. */}
+            {!section.sample && sampleLabel && section.sampleGroups?.includes(g.key) && (
+              <SampleBadge label={sampleLabel} />
+            )}
             <ul className="space-y-1.5 text-sm leading-relaxed">
               {g.items.map((item, i) => (
                 <li key={`${i}-${item}`} className="break-keep">

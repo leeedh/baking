@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from '@/i18n/navigation';
+import type { CourseCategory } from '@/lib/course-categories';
 import { useTranslations } from 'next-intl';
 import { useEffect } from 'react';
 import type { ClassItem } from '../types';
@@ -12,6 +13,7 @@ import RecommendationQuiz from './sections/RecommendationQuiz';
 interface ClassesScreenProps {
   /** course_catalog 뷰에서 서버가 로드한 게시 클래스 목록. */
   classes: ClassItem[];
+  categories: CourseCategory[];
   /** 홈 히어로 검색이 넘겨준 `?q=` 초기 검색어. */
   initialSearchQuery?: string;
 }
@@ -20,7 +22,11 @@ interface ClassesScreenProps {
 // 짧은 제목 → 검색·카테고리 필터 + 전체 그리드 → 추천 퀴즈(고르기 어려울 때) → FAQ.
 // Hallmark hero posture "Index": 목록이 이 페이지에 오는 이유라서 첫 화면에 카드가 보여야 한다.
 // 예전에는 가운데 제목과 퀴즈가 첫 화면을 다 쓰고 목록은 접힌 아래에 있었다(게이트 79).
-export default function ClassesScreen({ classes, initialSearchQuery }: ClassesScreenProps) {
+export default function ClassesScreen({
+  classes,
+  categories,
+  initialSearchQuery,
+}: ClassesScreenProps) {
   const t = useTranslations();
   const router = useRouter();
 
@@ -55,8 +61,12 @@ export default function ClassesScreen({ classes, initialSearchQuery }: ClassesSc
       {/* 운영자에게만 보인다(클라이언트 판정 — 캐시된 목록에 세션을 섞지 않는다). */}
       <AddClassButton />
 
-      <ClassCatalogGrid classes={classes} initialSearchQuery={initialSearchQuery} />
-      <RecommendationQuiz classes={classes} />
+      <ClassCatalogGrid
+        classes={classes}
+        categories={categories}
+        initialSearchQuery={initialSearchQuery}
+      />
+      <RecommendationQuiz classes={classes} categories={categories} />
       <FaqAccordion />
     </div>
   );

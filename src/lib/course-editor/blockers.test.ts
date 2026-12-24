@@ -20,7 +20,13 @@ function input(patch: Partial<BlockerInput> = {}): BlockerInput {
     if (s.type === 'faq') s.items = [{ q: { ko: '오븐?' }, a: { ko: '미니 오븐 가능' } }];
   }
   return {
-    course: { titleKo: '밀푀유 클래스', thumbnailUrl: 'https://x/cover.jpg', priceKrw: 49000 },
+    course: {
+      titleKo: '밀푀유 클래스',
+      thumbnailUrl: 'https://x/cover.jpg',
+      priceKrw: 49000,
+      quizLevels: ['beginner'],
+      quizTastes: ['french'],
+    },
     lessons: [{ chapterIndex: 1, hasVideo: true, isPreview: true }],
     page,
     pageStatus: 'synced',
@@ -36,12 +42,18 @@ describe('공개 전 확인 목록', () => {
   it('항목마다 고칠 메뉴를 가리킨다', () => {
     const result = courseBlockers(
       input({
-        course: { titleKo: DEFAULT_COURSE_TITLE, thumbnailUrl: '', priceKrw: 0 },
+        course: {
+          titleKo: DEFAULT_COURSE_TITLE,
+          thumbnailUrl: '',
+          priceKrw: 0,
+          quizLevels: [],
+          quizTastes: [],
+        },
         lessons: [{ chapterIndex: 0, hasVideo: false, isPreview: false }],
       }),
     );
     const byMenu = (menu: string) => result.filter((b) => b.menu === menu).length;
-    expect(byMenu('info')).toBe(2);
+    expect(byMenu('info')).toBe(3); // 명칭 · 커버 · 추천 진단 대상
     expect(byMenu('price')).toBe(1);
     expect(byMenu('curriculum')).toBe(3);
   });

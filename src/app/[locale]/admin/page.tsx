@@ -20,6 +20,7 @@ export default async function AdminPage({ params }: { params: Promise<{ locale: 
       initialClasses={dashboard.classes}
       initialOrders={dashboard.orders}
       initialInquiries={dashboard.inquiries}
+      initialCategories={dashboard.categories}
     />
   );
 }

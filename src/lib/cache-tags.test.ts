@@ -18,7 +18,7 @@ import { CATALOG_TAG } from './cache-tags';
 const API_DIR = join(process.cwd(), 'src', 'app', 'api');
 
 /** course_catalog 뷰(집계 포함)에 반영되는 테이블 — 이 테이블을 쓰면 카탈로그가 낡는다. */
-const CATALOG_BACKED_TABLES = ['courses', 'lessons', 'reviews'];
+const CATALOG_BACKED_TABLES = ['courses', 'lessons', 'reviews', 'course_categories'];
 
 const MUTATING_METHODS = ['POST', 'PATCH', 'PUT', 'DELETE'];
 
@@ -46,7 +46,7 @@ function callsCatalogWriteHelper(src: string): boolean {
  * 이 함수를 부르면 아래 정규식에 걸리지 않아 **감시 대상에서 조용히 빠진다** — 헬퍼와 같은
  * 사각지대라 RPC 호출도 쓰기로 셈한다. 무효화 책임은 그 라우트에 남는다.
  */
-const CATALOG_WRITE_RPCS = ['publish_course_page'];
+const CATALOG_WRITE_RPCS = ['publish_course_page', 'reorder_course_categories'];
 
 function callsCatalogWriteRpc(src: string): boolean {
   return CATALOG_WRITE_RPCS.some((fn) => src.includes(`.rpc('${fn}'`));

@@ -99,7 +99,7 @@ Issues a short-lived signed Mux JWT after verifying enrollment (or `is_preview`)
 
 **`src/i18n/messages.test.ts`가 네 가지를 잠근다** — ko/en 키 집합 동등성, 미참조 네임스페이스, en 값의 한글 잔존, 그리고 **`I18N_DONE`에 오른 컴포넌트의 하드코딩 한글**. 새 고객 화면을 만들면 이 배열에 추가할 것. 운영자 콘솔(`DashboardScreen`·`LessonManager`)은 의도적으로 범위 밖이다(운영자는 한국어 단일 사용자).
 
-**번역하면 안 되는 것 두 가지**: ① 금액·날짜는 `lib/format.ts`의 `formatKrw`/`formatDate`로 — 로케일을 지정하지 않은 `toLocaleString()`은 서버/브라우저 기본값이 달라 하이드레이션이 깨진다. ② API·DB에 저장되는 **값**(문의 분류·코스 카테고리)은 `lib/inquiry-categories.ts`·`lib/course-categories.ts`에 두고 라벨만 메시지에서 꺼낸다.
+**번역하면 안 되는 것 두 가지**: ① 금액·날짜는 `lib/format.ts`의 `formatKrw`/`formatDate`로 — 로케일을 지정하지 않은 `toLocaleString()`은 서버/브라우저 기본값이 달라 하이드레이션이 깨진다. ② API·DB에 저장되는 **값**(문의 분류)은 `lib/inquiry-categories.ts`에 두고 라벨만 메시지에서 꺼낸다. **코스 카테고리는 DB `course_categories`**(운영 대시보드에서 관리, ko/en 라벨 포함)이며 `courses.category`는 그 한국어 이름을 FK로 가리킨다 — 화면은 `getCategories()`를 쓸 것.
 
 **`messages/*.json`은 CRLF다** — `json.dumps`로 통째로 재직렬화하면 인라인 객체가 펼쳐져 무관한 diff가 대량 발생한다. 네임스페이스 추가는 **닫는 `}` 앞에 텍스트로 삽입**하고 CRLF를 보존할 것.
 

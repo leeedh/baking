@@ -5,7 +5,6 @@ export interface ClassItem {
   id: string;
   title: string;
   instructor: string;
-  instructorTitle: string;
   description: string;
   price: number;
   originalPrice: number;
@@ -17,6 +16,9 @@ export interface ClassItem {
   duration: string;
   studentsCount: number;
   tags: string[];
+  /** 추천 진단 대상. 캐시된 옛 값에는 없을 수 있다. */
+  quizLevels?: string[];
+  quizTastes?: string[];
 }
 
 export interface CurriculumLesson {
@@ -115,7 +117,8 @@ export interface AdminClassRow {
   id: string;
   title: string;
   instructor: string;
-  instructorTitle: string;
+  /** courses.created_at(ISO). */
+  createdAt: string;
   price: number;
   listPrice: number;
   status: 'draft' | 'published';
@@ -161,6 +164,16 @@ export interface AdminDashboard {
   orders: AdminOrderRow[];
   /** 운영자 문의 큐(미답변 우선). */
   inquiries: InquiryRow[];
+  categories: AdminCategory[];
+}
+
+/** 운영자 대시보드의 강좌 카테고리 행. */
+export interface AdminCategory {
+  id: string;
+  nameKo: string;
+  nameEn: string;
+  /** 이 카테고리를 쓰는 클래스 수(초안 포함). */
+  courseCount: number;
 }
 
 /** 운영자 화면의 자료 행(Storage 경로는 노출하지 않음). */
@@ -201,10 +214,10 @@ export interface AdminCourseInfo {
   titleEn: string;
   descriptionKo: string;
   descriptionEn: string;
-  instructorTitleKo: string;
-  instructorTitleEn: string;
   category: string;
   level: string;
+  quizLevels: string[];
+  quizTastes: string[];
   priceKrw: number;
   listPriceKrw: number | null;
   thumbnailUrl: string;
@@ -233,4 +246,6 @@ export interface AdminCourseEditorData {
   course: AdminCourseInfo;
   lessons: AdminLesson[];
   page: AdminCoursePage;
+  /** 선택할 수 있는 카테고리(한국어 이름, 표시 순). */
+  categories: string[];
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { Link } from '@/i18n/navigation';
-import { courseCategoryLabelKey } from '@/lib/course-categories';
+import { type CourseCategory, categoryLabel as labelOf } from '@/lib/course-categories';
 import { formatKrw } from '@/lib/format';
 import type { ClassItem } from '@/types';
 import { ArrowUpRight, Star } from 'lucide-react';
@@ -9,11 +9,11 @@ import { useLocale, useTranslations } from 'next-intl';
 
 interface LandingCarteProps {
   classes: ClassItem[];
+  categories: CourseCategory[];
 }
 
-export default function LandingCarte({ classes }: LandingCarteProps) {
+export default function LandingCarte({ classes, categories }: LandingCarteProps) {
   const t = useTranslations('landing');
-  const tc = useTranslations('sections.catalog');
   const locale = useLocale() as 'ko' | 'en';
   const featured = [...classes].sort((a, b) => b.rating - a.rating).slice(0, 3);
 
@@ -44,8 +44,7 @@ export default function LandingCarte({ classes }: LandingCarteProps) {
           ) : (
             <ol className="divide-y divide-brown-light">
               {featured.map((cls, i) => {
-                const catKey = courseCategoryLabelKey(cls.category);
-                const categoryLabel = catKey ? tc(`category.${catKey}`) : cls.category;
+                const categoryLabel = labelOf(categories, cls.category);
                 return (
                   <li key={cls.id}>
                     <Link

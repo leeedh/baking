@@ -1,6 +1,6 @@
 import LandingScreen from '@/components/landing/LandingScreen';
 import { landingDisplayFont } from '@/components/landing/font';
-import { getCatalog } from '@/lib/catalog';
+import { getCatalog, getCategories } from '@/lib/catalog';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
@@ -32,10 +32,10 @@ export default async function LandingCandidatePage({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const classes = await getCatalog(locale);
+  const [classes, categories] = await Promise.all([getCatalog(locale), getCategories(locale)]);
   return (
     <div className={landingDisplayFont.variable}>
-      <LandingScreen classes={classes} />
+      <LandingScreen classes={classes} categories={categories} />
     </div>
   );
 }

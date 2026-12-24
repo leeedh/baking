@@ -25,6 +25,7 @@ export default async function AdminCourseEditorPage({
       course={data.course}
       initialLessons={data.lessons}
       initialPage={data.page}
+      categories={data.categories}
     />
   );
 }

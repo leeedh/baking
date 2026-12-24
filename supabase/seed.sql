@@ -34,6 +34,14 @@ insert into public.courses (id, slug, title, description, thumbnail_url, price_k
    array['고급 타르트','파트 사블레','크레뫼 공법'],
    '{"ko":"Atelier Crème 대표 파티시에 (대만 타이베이 워크숍 초빙 수석 마스터 디렉터)"}');
 
+-- 추천 진단 대상. 마이그레이션의 백필은 seed보다 먼저 돌아 새 DB에서는 여기서 채운다.
+update public.courses set quiz_levels = '{beginner,hobbyist}', quiz_tastes = '{sweet}'
+ where slug = 'class-macarons';
+update public.courses set quiz_levels = '{beginner,hobbyist}', quiz_tastes = '{butter}'
+ where slug = 'class-cookies';
+update public.courses set quiz_levels = '{expert}', quiz_tastes = '{french}'
+ where slug = 'class-tart';
+
 -- -----------------------------------------------------------------------------
 -- 3. lessons (CURRICULUM_DATA) — 챕터 비정규화, duration은 초 단위, is_preview=isFree
 -- -----------------------------------------------------------------------------

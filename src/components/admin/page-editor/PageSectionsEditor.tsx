@@ -4,6 +4,8 @@ import CoursePageSections, { SectionFrame } from '@/components/course-page/Cours
 import { readError } from '@/lib/api/read-error';
 import { cn } from '@/lib/cn';
 import { SECTION_LABELS, variantLabel } from '@/lib/course-page/labels';
+import { moveItem } from '@/lib/course-page/reorder';
+import { toPreviewViews } from '@/lib/course-page/sample';
 import {
   AUTO_SECTION_TYPES,
   type CoursePage,
@@ -17,10 +19,10 @@ import {
   VARIANTS,
 } from '@/lib/course-page/schema';
 import { TONE_LABELS, TONE_STYLES } from '@/lib/course-page/tones';
-import { hasContent, toSectionViews } from '@/lib/course-page/view';
+import { hasContent } from '@/lib/course-page/view';
 import { COURSE_IMAGE_MAX_BYTES, COURSE_IMAGE_MAX_LABEL } from '@/lib/storage/course-image';
 import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Plus, Trash2 } from 'lucide-react';
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useId, useMemo, useRef, useState } from 'react';
 
 /**
  * 상세페이지 섹션 편집기 — 왼쪽은 섹션 목록과 선택한 섹션의 설정, 오른쪽은 수강생 화면
@@ -292,7 +294,8 @@ export default function PageSectionsEditor({
               )}
             >
               <CoursePageSections
-                sections={toSectionViews(page, 'ko')}
+                sections={toPreviewViews(page)}
+                sampleLabel="예시 — 수강생에게 보이지 않습니다"
                 renderAuto={(type, tone) => (
                   <SectionFrame tone={tone}>
                     <p className={cn('text-xs font-bold mb-1', TONE_STYLES[tone].accent)}>
@@ -313,8 +316,9 @@ export default function PageSectionsEditor({
               />
             </div>
             <p className="text-[11px] text-brown-medium leading-relaxed">
-              비어 있거나 숨긴 섹션은 수강생 화면에 나오지 않습니다. 수정 내용은 초안에 자동
-              저장되며, 상단의 게시 버튼을 눌러야 수강생 화면에 반영됩니다.
+              비어 있는 섹션은 여기서만 예시로 보이며, 수강생 화면에는 비어 있거나 숨긴 섹션이
+              나오지 않습니다. 수정 내용은 초안에 자동 저장되고, 상단의 게시 버튼을 눌러야 수강생
+              화면에 반영됩니다.
             </p>
           </section>
         </div>
@@ -631,13 +635,17 @@ function GalleryFields({
     fn: (p: SectionOf<'gallery'>['photos'][number]) => SectionOf<'gallery'>['photos'][number],
   ) => patch('gallery', (s) => ({ ...s, photos: s.photos.map((p, j) => (j === i ? fn(p) : p)) }));
 
+  const listId = useId();
+  const move = (from: number, to: number) =>
+    patch('gallery', (s) => ({ ...s, photos: moveItem(s.photos, from, to) }));
+
   return (
     <div className="space-y-3">
       <p className={LABEL}>
         완성품 사진 · 가로 4:3 권장 · 최대 {LIMITS.photos}장 · 설명 {LIMITS.photoCaption}자 이내
       </p>
       <InlineError message={error} />
-      <ul className="space-y-3">
+      <ul className="space-y-3" data-move-list={listId}>
         {section.photos.map((p, i) => (
           <li key={p.url} className="flex gap-3 rounded-xl border border-brown-light p-2.5">
             <img
@@ -670,16 +678,25 @@ function GalleryFields({
                 />
               </label>
             </div>
-            <button
-              type="button"
-              className={ICON_BTN}
-              aria-label={`사진 ${i + 1} 빼기`}
-              onClick={() =>
-                patch('gallery', (s) => ({ ...s, photos: s.photos.filter((_, j) => j !== i) }))
-              }
-            >
-              <Trash2 size={14} aria-hidden />
-            </button>
+            <div className="flex flex-col gap-1">
+              <MoveButtons
+                listId={listId}
+                label={`사진 ${i + 1}`}
+                index={i}
+                count={section.photos.length}
+                onMove={move}
+              />
+              <button
+                type="button"
+                className={ICON_BTN}
+                aria-label={`사진 ${i + 1} 빼기`}
+                onClick={() =>
+                  patch('gallery', (s) => ({ ...s, photos: s.photos.filter((_, j) => j !== i) }))
+                }
+              >
+                <Trash2 size={14} aria-hidden />
+              </button>
+            </div>
           </li>
         ))}
       </ul>
@@ -702,11 +719,12 @@ function SkillsFields({
   photoOp: { current: number };
 }) {
   const { busy, error, upload } = usePhotoUpload(courseId, 'skills');
-  const setItem = (i: number, key: 'name' | 'desc', value: string) =>
-    patch('skills', (s) => ({
-      ...s,
-      items: s.items.map((it, j) => (j === i ? { ...it, [key]: setKo(it[key], value) } : it)),
-    }));
+  const listId = useId();
+  type Item = SectionOf<'skills'>['items'][number];
+  const setItem = (i: number, fn: (it: Item) => Item) =>
+    patch('skills', (s) => ({ ...s, items: s.items.map((it, j) => (j === i ? fn(it) : it)) }));
+  const move = (from: number, to: number) =>
+    patch('skills', (s) => ({ ...s, items: moveItem(s.items, from, to) }));
 
   return (
     <div className="space-y-4">
@@ -757,38 +775,56 @@ function SkillsFields({
           배우는 기술 · 이름 {LIMITS.skillName}자 · 설명 {LIMITS.skillDesc}자 · 최대 {LIMITS.skills}
           개
         </p>
-        <ol className="space-y-2">
+        <ol className="space-y-2" data-move-list={listId}>
           {section.items.map((it, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
             <li key={i} className={ITEM_ROW}>
-              <div className="flex-1 space-y-2">
+              <div className="flex-1 min-w-0 space-y-2">
                 <input
                   className={INPUT}
                   aria-label={`기술 ${i + 1} 이름`}
                   value={it.name.ko}
                   maxLength={LIMITS.skillName}
                   placeholder="예: 3절 접기 푀유타주"
-                  onChange={(e) => setItem(i, 'name', e.target.value)}
+                  onChange={(e) =>
+                    setItem(i, (x) => ({ ...x, name: setKo(x.name, e.target.value) }))
+                  }
                 />
-                <input
-                  className={INPUT}
-                  aria-label={`기술 ${i + 1} 설명`}
-                  value={it.desc.ko}
-                  maxLength={LIMITS.skillDesc}
-                  placeholder="예: 버터가 녹지 않게 반죽 온도를 지키는 법"
-                  onChange={(e) => setItem(i, 'desc', e.target.value)}
+                <SkillDescs
+                  index={i}
+                  lines={[it.desc, ...(it.moreDescs ?? [])]}
+                  onChange={(update) =>
+                    setItem(i, (x) => {
+                      const [desc = emptyText(), ...moreDescs] = update([
+                        x.desc,
+                        ...(x.moreDescs ?? []),
+                      ]);
+                      return moreDescs.length > 0
+                        ? { name: x.name, desc, moreDescs }
+                        : { name: x.name, desc };
+                    })
+                  }
                 />
               </div>
-              <button
-                type="button"
-                className={ICON_BTN}
-                aria-label={`기술 ${i + 1} 빼기`}
-                onClick={() =>
-                  patch('skills', (s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }))
-                }
-              >
-                <Trash2 size={14} aria-hidden />
-              </button>
+              <div className="flex flex-col gap-1">
+                <MoveButtons
+                  listId={listId}
+                  label={`기술 ${i + 1}`}
+                  index={i}
+                  count={section.items.length}
+                  onMove={move}
+                />
+                <button
+                  type="button"
+                  className={ICON_BTN}
+                  aria-label={`기술 ${i + 1} 빼기`}
+                  onClick={() =>
+                    patch('skills', (s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }))
+                  }
+                >
+                  <Trash2 size={14} aria-hidden />
+                </button>
+              </div>
             </li>
           ))}
         </ol>
@@ -808,6 +844,62 @@ function SkillsFields({
   );
 }
 
+/** 기술 하나의 설명 줄들. 첫 줄이 `desc`, 나머지가 `moreDescs`로 저장된다. */
+function SkillDescs({
+  index,
+  lines,
+  onChange,
+}: {
+  index: number;
+  lines: I18nText[];
+  onChange: (update: (lines: I18nText[]) => I18nText[]) => void;
+}) {
+  const listId = useId();
+  return (
+    <div className="space-y-1.5">
+      <ul className="space-y-1.5" data-move-list={listId}>
+        {lines.map((line, j) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
+          <li key={j} className="flex gap-1.5">
+            <input
+              className={INPUT}
+              aria-label={`기술 ${index + 1} 설명 ${j + 1}`}
+              value={line.ko}
+              maxLength={LIMITS.skillDesc}
+              placeholder="예: 버터가 녹지 않게 반죽 온도를 지키는 법"
+              onChange={(e) =>
+                onChange((all) => all.map((x, k) => (k === j ? setKo(x, e.target.value) : x)))
+              }
+            />
+            {lines.length > 1 && (
+              <>
+                <MoveButtons
+                  listId={listId}
+                  label={`기술 ${index + 1} 설명 ${j + 1}`}
+                  index={j}
+                  count={lines.length}
+                  onMove={(from, to) => onChange((all) => moveItem(all, from, to))}
+                />
+                <button
+                  type="button"
+                  className={ICON_BTN}
+                  aria-label={`기술 ${index + 1} 설명 ${j + 1} 빼기`}
+                  onClick={() => onChange((all) => all.filter((_, k) => k !== j))}
+                >
+                  <Trash2 size={14} aria-hidden />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {lines.length < LIMITS.skillDescs && (
+        <AddButton label="설명 추가" onClick={() => onChange((all) => [...all, emptyText()])} />
+      )}
+    </div>
+  );
+}
+
 function FaqFields({
   section,
   patch,
@@ -815,21 +907,24 @@ function FaqFields({
   section: SectionOf<'faq'>;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
 }) {
+  const listId = useId();
   const setItem = (i: number, key: 'q' | 'a', value: string) =>
     patch('faq', (s) => ({
       ...s,
       items: s.items.map((it, j) => (j === i ? { ...it, [key]: setKo(it[key], value) } : it)),
     }));
+  const move = (from: number, to: number) =>
+    patch('faq', (s) => ({ ...s, items: moveItem(s.items, from, to) }));
   return (
     <div className="space-y-2">
       <p className={LABEL}>
         질문 {LIMITS.faqQuestion}자 · 답변 {LIMITS.faqAnswer}자 · 최대 {LIMITS.faq}개
       </p>
-      <ol className="space-y-2">
+      <ol className="space-y-2" data-move-list={listId}>
         {section.items.map((it, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
           <li key={i} className={ITEM_ROW}>
-            <div className="flex-1 space-y-2">
+            <div className="flex-1 min-w-0 space-y-2">
               <input
                 className={INPUT}
                 aria-label={`질문 ${i + 1}`}
@@ -847,16 +942,25 @@ function FaqFields({
                 onChange={(e) => setItem(i, 'a', e.target.value)}
               />
             </div>
-            <button
-              type="button"
-              className={ICON_BTN}
-              aria-label={`질문 ${i + 1} 빼기`}
-              onClick={() =>
-                patch('faq', (s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }))
-              }
-            >
-              <Trash2 size={14} aria-hidden />
-            </button>
+            <div className="flex flex-col gap-1">
+              <MoveButtons
+                listId={listId}
+                label={`질문 ${i + 1}`}
+                index={i}
+                count={section.items.length}
+                onMove={move}
+              />
+              <button
+                type="button"
+                className={ICON_BTN}
+                aria-label={`질문 ${i + 1} 빼기`}
+                onClick={() =>
+                  patch('faq', (s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }))
+                }
+              >
+                <Trash2 size={14} aria-hidden />
+              </button>
+            </div>
           </li>
         ))}
       </ol>
@@ -889,13 +993,14 @@ function TextList({
   placeholder?: string;
   onChange: (items: I18nText[]) => void;
 }) {
+  const listId = useId();
   return (
     <fieldset className="space-y-2">
       <legend className={LABEL}>
         {label}
         {hint && <span className="font-normal"> · {hint}</span>}
       </legend>
-      <ol className="space-y-2">
+      <ol className="space-y-2" data-move-list={listId}>
         {items.map((it, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
           <li key={i} className="flex gap-2">
@@ -908,6 +1013,13 @@ function TextList({
               onChange={(e) =>
                 onChange(items.map((x, j) => (j === i ? setKo(x, e.target.value) : x)))
               }
+            />
+            <MoveButtons
+              listId={listId}
+              label={`${label} ${i + 1}`}
+              index={i}
+              count={items.length}
+              onMove={(from, to) => onChange(moveItem(items, from, to))}
             />
             <button
               type="button"
@@ -924,6 +1036,59 @@ function TextList({
         <AddButton label="항목 추가" onClick={() => onChange([...items, emptyText()])} />
       )}
     </fieldset>
+  );
+}
+
+/**
+ * 목록 항목의 위·아래 버튼. 목록 key가 위치 기반이라 그냥 두면 포커스가 옛 자리에 남는다 —
+ * 옮긴 뒤 새 자리의 같은 방향 버튼(끝에 닿았으면 반대 버튼)으로 보낸다.
+ */
+function MoveButtons({
+  listId,
+  label,
+  index,
+  count,
+  onMove,
+}: {
+  listId: string;
+  label: string;
+  index: number;
+  count: number;
+  onMove: (from: number, to: number) => void;
+}) {
+  const move = (delta: -1 | 1) => {
+    const to = index + delta;
+    onMove(index, to);
+    requestAnimationFrame(() => {
+      const list = document.querySelector(`[data-move-list="${listId}"]`);
+      const button = (dir: number) =>
+        list?.querySelector<HTMLButtonElement>(`[data-move="${listId}:${to}:${dir}"]:enabled`);
+      (button(delta) ?? button(-delta))?.focus();
+    });
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className={ICON_BTN}
+        data-move={`${listId}:${index}:-1`}
+        aria-label={`${label} 위로 이동`}
+        disabled={index === 0}
+        onClick={() => move(-1)}
+      >
+        <ArrowUp size={14} aria-hidden />
+      </button>
+      <button
+        type="button"
+        className={ICON_BTN}
+        data-move={`${listId}:${index}:1`}
+        aria-label={`${label} 아래로 이동`}
+        disabled={index === count - 1}
+        onClick={() => move(1)}
+      >
+        <ArrowDown size={14} aria-hidden />
+      </button>
+    </>
   );
 }
 

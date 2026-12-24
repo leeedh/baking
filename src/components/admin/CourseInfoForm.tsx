@@ -1,7 +1,7 @@
 'use client';
 
 import { useAdminMutation } from '@/hooks/useAdminMutation';
-import { COURSE_CATEGORIES } from '@/lib/course-categories';
+import { QUIZ_LEVELS, QUIZ_LEVEL_LABELS, QUIZ_TASTES, QUIZ_TASTE_LABELS } from '@/lib/quiz/match';
 import type { AdminCourseInfo } from '@/types';
 import { useState } from 'react';
 
@@ -12,6 +12,40 @@ const INPUT =
 const LABEL = 'block text-[11px] font-bold text-brown-medium uppercase mb-1';
 
 const LEVELS = ['초급', '중급', '상급'] as const;
+
+function QuizChecks<T extends string>({
+  title,
+  values,
+  labels,
+  selected,
+  onChange,
+}: {
+  title: string;
+  values: readonly T[];
+  labels: Record<T, string>;
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <span className="text-xs font-bold text-brown w-12">{title}</span>
+      {values.map((value) => (
+        <label key={value} className="inline-flex items-center gap-1.5 min-h-9 text-xs text-brown">
+          <input
+            type="checkbox"
+            checked={selected.includes(value)}
+            onChange={(e) =>
+              onChange(
+                e.target.checked ? [...selected, value] : selected.filter((v) => v !== value),
+              )
+            }
+          />
+          {labels[value]}
+        </label>
+      ))}
+    </div>
+  );
+}
 
 /**
  * 클래스 기본 정보 편집. 예전에는 등록 모달에서 제목·직함·가격만 받고 그 뒤로는
@@ -26,9 +60,11 @@ const LEVELS = ['초급', '중급', '상급'] as const;
 export default function CourseInfoForm({
   course,
   part,
+  categories = [],
 }: {
   course: AdminCourseInfo;
   part: 'info' | 'price';
+  categories?: string[];
 }) {
   const { busy, error, setError, runMutation } = useAdminMutation();
 
@@ -37,9 +73,10 @@ export default function CourseInfoForm({
     titleEn: course.titleEn,
     descriptionKo: course.descriptionKo,
     descriptionEn: course.descriptionEn,
-    instructorTitleKo: course.instructorTitleKo,
     category: course.category,
     level: course.level,
+    quizLevels: course.quizLevels,
+    quizTastes: course.quizTastes,
     // 가격은 문자열로 들고 있는다 — number state면 Number('')가 0이 되어 필드를 비울 수
     // 없고, 화면에 남은 0 뒤로 타이핑하게 된다(500 입력이 0500이 되던 결함).
     priceKrw: String(course.priceKrw),
@@ -66,10 +103,11 @@ export default function CourseInfoForm({
               titleEn: form.titleEn.trim(),
               descriptionKo: form.descriptionKo.trim(),
               descriptionEn: form.descriptionEn.trim(),
-              instructorTitleKo: form.instructorTitleKo.trim(),
               // 빈 문자열은 "선택 안 함" → null로 저장해야 카탈로그 필터에 걸리지 않는다.
               category: form.category || null,
               level: form.level || null,
+              quizLevels: form.quizLevels,
+              quizTastes: form.quizTastes,
             }),
           }),
         { successMessage: '기본정보를 저장했습니다.' },
@@ -158,16 +196,6 @@ export default function CourseInfoForm({
           </label>
 
           <label className="block">
-            <span className={LABEL}>강사 직함</span>
-            <input
-              type="text"
-              value={form.instructorTitleKo}
-              onChange={(e) => set('instructorTitleKo', e.target.value)}
-              className={INPUT}
-            />
-          </label>
-
-          <label className="block">
             <span className={LABEL}>카테고리</span>
             <select
               value={form.category}
@@ -175,9 +203,9 @@ export default function CourseInfoForm({
               className={INPUT}
             >
               <option value="">선택 안 함</option>
-              {COURSE_CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.value}
+              {categories.map((name) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </select>
@@ -198,6 +226,26 @@ export default function CourseInfoForm({
               ))}
             </select>
           </label>
+
+          <fieldset className="sm:col-span-2 rounded-xl border border-brown-light p-3 space-y-3">
+            <legend className="px-1 text-[11px] font-bold text-brown-medium">
+              추천 진단 대상 — ‘나의 베이킹 DNA’에서 어떤 답을 고른 분께 추천할지
+            </legend>
+            <QuizChecks
+              title="숙련도"
+              values={QUIZ_LEVELS}
+              labels={QUIZ_LEVEL_LABELS}
+              selected={form.quizLevels}
+              onChange={(v) => set('quizLevels', v)}
+            />
+            <QuizChecks
+              title="취향"
+              values={QUIZ_TASTES}
+              labels={QUIZ_TASTE_LABELS}
+              selected={form.quizTastes}
+              onChange={(v) => set('quizTastes', v)}
+            />
+          </fieldset>
         </div>
       )}
 

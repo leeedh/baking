@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { BRAND_INSTRUCTOR } from '@/lib/brand';
 import { defaultCoursePage } from '@/lib/course-page/defaults';
 import { parseCoursePage } from '@/lib/course-page/schema';
 import { pickLocale } from '@/lib/i18n-json';
@@ -8,6 +9,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { unwrap } from '@/lib/supabase/query';
 import { createClient } from '@/lib/supabase/server';
 import type {
+  AdminCategory,
   AdminClassRow,
   AdminCourseEditorData,
   AdminDashboard,
@@ -16,16 +18,12 @@ import type {
   AdminOrderRow,
 } from '@/types';
 
-// 단일 브랜드(1인 파티시에) — courses에 강사명 컬럼이 없어 상수 표기(catalog.ts와 동일).
-const BRAND_INSTRUCTOR = '김소우 (Sowoo Kim)';
-
 const STATS_COLUMNS =
-  'course_id, title, instructor_title, price_krw, list_price_krw, status, sales_count, gross_krw, active_enrollments, avg_completion';
+  'course_id, title, price_krw, list_price_krw, status, sales_count, gross_krw, active_enrollments, avg_completion, created_at';
 
 type StatsRow = {
   course_id: string;
   title: unknown;
-  instructor_title: unknown;
   price_krw: number | null;
   list_price_krw: number | null;
   status: string | null;
@@ -33,14 +31,15 @@ type StatsRow = {
   gross_krw: number | null;
   active_enrollments: number | null;
   avg_completion: number | null;
+  created_at: string | null;
 };
 
 function toClassRow(row: StatsRow, locale: string): AdminClassRow {
   return {
     id: row.course_id,
     title: pickLocale(row.title, locale),
+    createdAt: row.created_at ?? '',
     instructor: BRAND_INSTRUCTOR,
-    instructorTitle: pickLocale(row.instructor_title, locale),
     price: row.price_krw ?? 0,
     listPrice: row.list_price_krw ?? row.price_krw ?? 0,
     status: row.status === 'published' ? 'published' : 'draft',
@@ -82,14 +81,43 @@ export async function getAdminDashboard(locale: string): Promise<AdminDashboard>
   const completionRate =
     studentsTotal > 0 ? Math.round((weightedCompletion / studentsTotal) * 10) / 10 : 0;
 
-  const [orders, inquiries] = await Promise.all([getRecentOrders(locale), getAdminInquiries()]);
+  const [orders, inquiries, categories] = await Promise.all([
+    getRecentOrders(locale),
+    getAdminInquiries(),
+    getAdminCategories(),
+  ]);
 
   return {
     kpi: { salesTotal, studentsTotal, completionRate },
     classes,
     orders,
     inquiries,
+    categories,
   };
+}
+
+/**
+ * 카테고리와 사용 중인 클래스 수(초안 포함). 읽기뿐이라 **운영자 본인 세션**으로 조회한다 —
+ * 호출부의 role 가드에 더해 RLS가 한 번 더 막는다.
+ */
+async function getAdminCategories(): Promise<AdminCategory[]> {
+  const supabase = await createClient();
+  const rows = await supabase
+    .from('course_categories')
+    .select('id, name_ko, name_en')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+  // 행을 받아 세면 API 응답 상한(max_rows)에서 잘린다 — 개수만 따로 묻는다.
+  return Promise.all(
+    (unwrap(rows, '카테고리') ?? []).map(async (c) => {
+      const used = await supabase
+        .from('courses')
+        .select('id', { count: 'exact', head: true })
+        .eq('category', c.name_ko);
+      unwrap(used, '클래스 카테고리');
+      return { id: c.id, nameKo: c.name_ko, nameEn: c.name_en, courseCount: used.count ?? 0 };
+    }),
+  );
 }
 
 /**
@@ -151,7 +179,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
     await admin
       .from('courses')
       .select(
-        'id, title, description, instructor_title, category, level, price_krw, list_price_krw, thumbnail_url, status',
+        'id, title, description, category, level, quiz_levels, quiz_tastes, price_krw, list_price_krw, thumbnail_url, status',
       )
       .eq('id', courseId)
       .maybeSingle(),
@@ -159,7 +187,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
   );
   if (!course) return null;
 
-  const [{ data }, { data: materialRows }, pageRows] = await Promise.all([
+  const [{ data }, { data: materialRows }, pageRows, categories] = await Promise.all([
     admin
       .from('lessons')
       .select(
@@ -173,6 +201,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       .eq('lessons.course_id', courseId)
       .order('created_at', { ascending: true }),
     getCoursePageRows(courseId),
+    getAdminCategories(),
   ]);
 
   // 자료를 차시별로 묶는다(운영자 화면은 ko 표기 기준).
@@ -215,10 +244,10 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       titleEn: pickRaw(course.title, 'en'),
       descriptionKo: pickRaw(course.description, 'ko'),
       descriptionEn: pickRaw(course.description, 'en'),
-      instructorTitleKo: pickRaw(course.instructor_title, 'ko'),
-      instructorTitleEn: pickRaw(course.instructor_title, 'en'),
       category: course.category ?? '',
       level: course.level ?? '',
+      quizLevels: course.quiz_levels,
+      quizTastes: course.quiz_tastes,
       priceKrw: course.price_krw ?? 0,
       listPriceKrw: course.list_price_krw,
       thumbnailUrl: course.thumbnail_url ?? '',
@@ -226,6 +255,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
     },
     lessons,
     page: pageRows,
+    categories: categories.map((c) => c.nameKo),
   };
 }
 
