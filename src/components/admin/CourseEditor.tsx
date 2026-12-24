@@ -70,6 +70,13 @@ export default function CourseEditor({
   const [page, setPage] = useState<CoursePage>(initialPage.draft);
   // 진행 중인 섹션 사진 업로드 수 — 0이 아니면 게시·미리보기를 막는다(사진이 아직 초안에 없다).
   const [uploading, setUploading] = useState(0);
+  // 같은 수의 동기 사본 — 게시·미리보기는 저장(flush)을 기다리는 동안 새 업로드가 시작됐는지
+  // 저장 뒤에 다시 봐야 하는데, 클릭 시점의 상태값은 그 사이 바뀌지 않는다.
+  const uploadingNow = useRef(0);
+  const trackUploads = useCallback((pending: number) => {
+    uploadingNow.current = pending;
+    setUploading(pending);
+  }, []);
   // 팝업이 막혀 미리보기 창을 못 열었을 때의 주소 — 편집기 탭을 옮기지 않고 링크로 내준다.
   const [blockedPreviewUrl, setBlockedPreviewUrl] = useState<string | null>(null);
   // 버리기를 확인 중인 사본의 키 — 그 사본이 이 수정의 유일한 사본일 수 있어 한 번 더 묻는다.
@@ -176,6 +183,11 @@ export default function CourseEditor({
       setError('초안을 저장하지 못해 게시하지 않았습니다. 저장 오류를 확인해 주세요.');
       return;
     }
+    // 저장을 기다리는 사이 사진을 골랐다면 그 사진은 이 버전에 없다 — 빠진 채 게시하지 않는다.
+    if (uploadingNow.current > 0) {
+      setError('사진을 올리는 중이라 게시하지 않았습니다. 업로드가 끝난 뒤 다시 게시해 주세요.');
+      return;
+    }
     await runMutation(
       () =>
         fetch(`/api/admin/courses/${course.id}/page/publish`, {
@@ -196,6 +208,14 @@ export default function CourseEditor({
     const revision = await autosave.flush();
     if (!revision) {
       win?.close();
+      return;
+    }
+    if (uploadingNow.current > 0) {
+      win?.close();
+      toast({
+        tone: 'error',
+        message: '사진을 올리는 중입니다. 업로드가 끝난 뒤 미리보기 해 주세요.',
+      });
       return;
     }
     // 확인한 버전을 실어 보낸다 — 그 사이 다른 탭이 저장했다면 미리보기가 충돌을 알린다.
@@ -470,7 +490,7 @@ export default function CourseEditor({
               page={page}
               onChange={editPage}
               lessonCount={lessons.length}
-              onUploadsChange={setUploading}
+              onUploadsChange={trackUploads}
             />
           </div>
 
