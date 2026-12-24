@@ -116,7 +116,7 @@ export default function RecommendationQuiz({ classes, categories }: Recommendati
           >
             {quizStep === 1 && (
               <div className="space-y-6">
-                <div className="flex items-center gap-1.5 text-terracotta">
+                <div className="flex items-center gap-1.5 text-terracotta-deep">
                   <span className="text-xs font-bold bg-terracotta/10 px-2 py-0.5 rounded">
                     STEP 01
                   </span>
@@ -137,7 +137,7 @@ export default function RecommendationQuiz({ classes, categories }: Recommendati
 
             {quizStep === 2 && (
               <div className="space-y-6">
-                <div className="flex items-center gap-1.5 text-terracotta">
+                <div className="flex items-center gap-1.5 text-terracotta-deep">
                   <span className="text-xs font-bold bg-terracotta/10 px-2 py-0.5 rounded">
                     STEP 02
                   </span>

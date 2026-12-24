@@ -11,11 +11,13 @@ import type { ClassItem } from '../../types';
 
 interface ClassCardProps {
   cls: ClassItem;
+  /** 첫 화면에 보이는 카드의 이미지 로딩 우선순위. `lcp`는 preload, `eager`는 지연 로딩만 끈다. */
+  imageLoading?: 'lcp' | 'eager';
 }
 
 // DC-96 · 카탈로그 카드. 홈(베스트 3)·온라인 클래스(전체 그리드) 양쪽에서 재사용한다.
 // 제목은 <Link>, CTA는 진행 표시를 위해 router.push(useTransition)를 쓴다.
-export default function ClassCard({ cls }: ClassCardProps) {
+export default function ClassCard({ cls, imageLoading }: ClassCardProps) {
   const t = useTranslations();
   const locale = useLocale() as 'ko' | 'en';
   const router = useRouter();
@@ -40,6 +42,8 @@ export default function ClassCard({ cls }: ClassCardProps) {
           src={cls.thumbnail}
           alt={cls.title}
           fill
+          priority={imageLoading === 'lcp'}
+          loading={imageLoading === 'eager' ? 'eager' : undefined}
           // 1열(모바일) → 4열(xl)까지의 실제 렌더 폭. 과도한 원본 다운로드를 막는다.
           sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, 25vw"
           className="object-cover filter brightness-[0.97]"
@@ -108,7 +112,7 @@ export default function ClassCard({ cls }: ClassCardProps) {
             <div className="flex items-center gap-1 text-[11px] font-bold text-gold-deep bg-gold/10 px-2 py-1 rounded-md">
               <Star size={11} className="fill-gold" />
               <span>{cls.rating.toFixed(1)}</span>
-              <span className="text-[11px] text-brown-medium/80 font-medium">
+              <span className="text-[11px] text-brown-medium font-medium">
                 {t('sections.card.reviews', { count: cls.reviewCount })}
               </span>
             </div>
@@ -116,7 +120,7 @@ export default function ClassCard({ cls }: ClassCardProps) {
               <Clock size={11} />
               <span>{cls.duration}</span>
             </div>
-            <div className="text-[11px] text-terracotta font-semibold bg-terracotta/6 px-2 py-1 rounded-md border border-terracotta/10">
+            <div className="text-[11px] text-terracotta-deep font-semibold bg-terracotta/6 px-2 py-1 rounded-md border border-terracotta/10">
               {t('sections.card.levelSuffix', { level: cls.level })}
             </div>
           </div>
@@ -143,7 +147,7 @@ export default function ClassCard({ cls }: ClassCardProps) {
         <div className="pt-4 border-t border-brown-light/70 flex flex-col @[20rem]:flex-row @[20rem]:items-end @[20rem]:justify-between gap-3">
           <div className="space-y-0.5">
             {discountPercent > 0 && (
-              <span className="block text-[11px] text-brown-medium/70 line-through">
+              <span className="block text-[11px] text-brown-medium line-through">
                 {t('sections.card.listPrice', { amount: formatKrw(cls.originalPrice, locale) })}
               </span>
             )}

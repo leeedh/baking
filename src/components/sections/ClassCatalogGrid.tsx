@@ -145,7 +145,7 @@ export default function ClassCatalogGrid({
                 // 스태거 — 한 행이 순차로 떠오르게 한다(4열이므로 4개 주기).
                 style={{ '--reveal-delay': `${(i % 4) * 70}ms` } as CSSProperties}
               >
-                <ClassCard cls={cls} />
+                <ClassCard cls={cls} imageLoading={i === 0 ? 'lcp' : i < 3 ? 'eager' : undefined} />
               </div>
             ))}
           </div>
