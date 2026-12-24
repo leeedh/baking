@@ -6,7 +6,7 @@ import { runStorageCleanup } from '@/lib/storage/cleanup-runner';
 import { COURSE_IMAGE_BUCKET, ownedImageKey } from '@/lib/storage/course-image';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import type { TablesUpdate } from '../../../../../../supabase/database.types';
 
@@ -207,13 +207,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   // 트랜잭션에서 트리거가 정리 작업(storage_cleanup_jobs, pages/<courseId>/)을 남기고, 여기서는
   // 시간 예산 안에서만 처리한다. 못 끝낸 작업은 남아 다음 처리(다음 삭제·운영자 대시보드의
   // POST /api/admin/storage-cleanup)가 이어 간다.
-  // 행 삭제는 이미 확정됐다 — 정리 실패(대기열 읽기 실패 포함)로 삭제 응답을 바꾸지 않는다.
-  try {
-    const cleanup = await runStorageCleanup(5_000);
-    if (cleanup.error) console.error('[course-delete] 정리 대기열을 읽지 못함', cleanup.error);
-  } catch (e) {
-    console.error('[course-delete] 정리 처리 예외', e);
-  }
+  // 행 삭제는 이미 확정됐다 — 정리는 응답을 보낸 뒤(after)에 돌린다. 시간 예산은 배치 사이에서만
+  // 확인되므로 Storage 요청 하나가 멈추면 예산을 넘길 수 있고, 응답을 기다리게 하면 이미 지워진
+  // 클래스의 삭제가 시간 초과로 보인다. 못 끝낸 작업은 대기열에 남아 이어서 처리된다.
+  after(async () => {
+    try {
+      const cleanup = await runStorageCleanup(5_000);
+      if (cleanup.error) console.error('[course-delete] 정리 대기열을 읽지 못함', cleanup.error);
+    } catch (e) {
+      console.error('[course-delete] 정리 처리 예외', e);
+    }
+  });
 
   return new NextResponse(null, { status: 204 });
 }
