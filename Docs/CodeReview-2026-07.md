@@ -71,7 +71,7 @@ Codex(`gpt-5.3-codex`, 읽기 전용)로 코드베이스 전체를 8개 배치�
 2건이 공존할 수 있다. confirm의 활성 수강권 확인(`:64`)과 Toss capture(`:85`) 사이에 잠금이
 없어 두 요청이 모두 통과 → **둘 다 청구**. 이후 `grant_enrollment`의
 `on conflict (user_id, course_id) do update set order_id = excluded.order_id`
-(`20260727153213`)가 기존 수강권을 나중 주문으로 재연결하므로 **에러 없이 조용히 성공**하고,
+(`20260727062500`)가 기존 수강권을 나중 주문으로 재연결하므로 **에러 없이 조용히 성공**하고,
 먼저 결제된 주문은 `paid`인데 대응 수강권이 없어 환불해도 접근권이 회수되지 않는다.
 
 **수정 방향**: 부분 유니크 인덱스로 중복 pending/paid 주문 차단 + confirm을 주문 행 잠금 안에서.
@@ -166,7 +166,7 @@ fetch가 throw하면 `setBusy(false)`에 도달하지 못해 운영자 화면이
 |---|---|---|---|
 | M-1 | Medium | `lib/payments/orders.ts:88` | `refundOrder`가 stale `order.status`로 `nextStatus`를 정하는데 update 가드는 `paid/pending/failed` 전체 허용 → paid 주문이 `canceled`로 잘못 기록될 수 있음 |
 | M-2 | Medium | `20260708082444:39` | `reviews_modify_own` UPDATE에 `has_course_access` 미적용 → 미수강 강좌로 리뷰 이동 가능 |
-| M-3 | Medium | `20260729060000_inquiries.sql:40` | 문의 INSERT가 `status`/`answer_body`/`answered_by` 주입을 막지 않음(PostgREST 직접 호출 시) |
+| M-3 | Medium | `20260729050656_inquiries.sql:40` | 문의 INSERT가 `status`/`answer_body`/`answered_by` 주입을 막지 않음(PostgREST 직접 호출 시) |
 | M-4 | Medium | `rls_policies.sql:9` | `profiles_select_public`이 전체 프로필과 `role`을 anon에 공개 → C-1의 표적 선정이 쉬워짐 |
 | M-5 | Medium | `lib/mux/client.ts:86` | signed playback ID가 없으면 public ID로 fallback 저장 → JWT 없이 재생 가능해짐 |
 | M-6 | Medium | `api/progress/route.ts:9-13,57-60` | `watchedSec`·`completed`를 클라이언트 값 그대로 신뢰하며 **sticky**(되돌릴 경로 없음) |

@@ -108,6 +108,45 @@ export type Database = {
         }
         Relationships: []
       }
+      course_page_drafts: {
+        Row: {
+          course_id: string
+          editor_seq: number
+          editor_session: string | null
+          sections: Json
+          updated_at: string
+        }
+        Insert: {
+          course_id: string
+          editor_seq?: number
+          editor_session?: string | null
+          sections: Json
+          updated_at?: string
+        }
+        Update: {
+          course_id?: string
+          editor_seq?: number
+          editor_session?: string | null
+          sections?: Json
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_page_drafts_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: true
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "course_page_drafts_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: true
+            referencedRelation: "course_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       courses: {
         Row: {
           category: string | null
@@ -118,6 +157,8 @@ export type Database = {
           instructor_title: Json
           level: string | null
           list_price_krw: number | null
+          page_published_at: string | null
+          page_sections: Json | null
           price_krw: number
           slug: string
           status: string
@@ -135,6 +176,8 @@ export type Database = {
           instructor_title?: Json
           level?: string | null
           list_price_krw?: number | null
+          page_published_at?: string | null
+          page_sections?: Json | null
           price_krw?: number
           slug: string
           status?: string
@@ -152,6 +195,8 @@ export type Database = {
           instructor_title?: Json
           level?: string | null
           list_price_krw?: number | null
+          page_published_at?: string | null
+          page_sections?: Json | null
           price_krw?: number
           slug?: string
           status?: string
@@ -647,6 +692,36 @@ export type Database = {
           },
         ]
       }
+      storage_cleanup_jobs: {
+        Row: {
+          attempts: number
+          bucket: string
+          created_at: string
+          id: string
+          last_error: string | null
+          next_attempt_at: string
+          prefix: string
+        }
+        Insert: {
+          attempts?: number
+          bucket: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          next_attempt_at?: string
+          prefix: string
+        }
+        Update: {
+          attempts?: number
+          bucket?: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          next_attempt_at?: string
+          prefix?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       admin_course_sales: {
@@ -779,6 +854,20 @@ export type Database = {
     Functions: {
       claim_order_for_confirm: {
         Args: { p_amount_krw: number; p_order_id: string; p_user_id: string }
+        Returns: Json
+      }
+      publish_course_page: {
+        Args: { p_course_id: string; p_expected: string; p_public: Json }
+        Returns: Json
+      }
+      save_course_page_draft: {
+        Args: {
+          p_course_id: string
+          p_expected: string
+          p_sections: Json
+          p_seq: number
+          p_session: string
+        }
         Returns: Json
       }
       close_unpaid_order: {

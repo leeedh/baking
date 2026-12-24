@@ -37,6 +37,7 @@ export default async function ClassDetailPage({
       myReview={detail.myReview}
       courseId={detail.courseId}
       purchased={purchased}
+      pageSections={detail.pageSections}
     />
   );
 }

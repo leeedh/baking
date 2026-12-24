@@ -26,6 +26,11 @@ describe('safeStorageName', () => {
     expect(safeStorageName('---.pdf', 'pdf', 'material')).toBe('material.pdf');
   });
 
+  it('이름 가운데의 연속된 점을 하나로 접는다(사진 주소 검증이 거부하지 않게)', () => {
+    expect(safeStorageName('cake..final.jpg', 'jpg', 'photo')).toBe('cake.final.jpg');
+    expect(safeStorageName('a....b.png', 'png', 'photo')).toBe('a.b.png');
+  });
+
   it('경로 문자를 남기지 않는다(키 탈출 방지)', () => {
     expect(safeStorageName('../../etc/passwd.png', 'png', 'cover')).toBe('etc-passwd.png');
   });

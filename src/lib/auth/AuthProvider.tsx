@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  allowDraftBackups,
+  blockDraftBackups,
+  isDraftBackupKey,
+} from '@/lib/course-page/draft-backup';
 import { createClient } from '@/lib/supabase/client';
 import { getSupabasePublicEnv } from '@/lib/supabase/env';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
@@ -25,6 +30,25 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+/**
+ * 로그아웃하면 상세페이지 초안 백업(미게시 초안 전체)을 이 브라우저에서 지운다 — 공용 브라우저에서
+ * 세션이 끝난 뒤에도 읽히지 않게. 다른 탭의 로그아웃(SIGNED_OUT 이벤트)에도 지운다.
+ */
+function clearDraftBackups(): void {
+  // 먼저 쓰기를 막는다 — 지운 뒤 편집기의 언마운트·늦은 업로드가 다시 써 넣지 못하게.
+  blockDraftBackups();
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && isDraftBackupKey(key)) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    // 저장소가 막혀 있다 — 지울 것도 없다.
+  }
+}
+
 export function AuthProvider({
   initialUser,
   children,
@@ -49,7 +73,9 @@ export function AuthProvider({
     }
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') clearDraftBackups();
+      else if (event === 'SIGNED_IN') allowDraftBackups();
       setUser(session?.user ?? null);
     });
     return () => subscription.unsubscribe();
@@ -86,6 +112,7 @@ export function AuthProvider({
       isAdmin: profile?.role === 'admin',
       loading,
       signOut: async () => {
+        clearDraftBackups();
         if (supabase) await supabase.auth.signOut();
         setUser(null);
         setProfile(null);

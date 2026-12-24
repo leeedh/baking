@@ -1,13 +1,19 @@
 import 'server-only';
 
 import { CATALOG_TAG } from '@/lib/cache-tags';
+import { parseCoursePage } from '@/lib/course-page/schema';
+import { type SectionView, toSectionViews } from '@/lib/course-page/view';
 import { pickLocale } from '@/lib/i18n-json';
+import { summarizeRatingCounts } from '@/lib/review-stats';
+import { selectAllPages } from '@/lib/select-all-pages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createPublicClient } from '@/lib/supabase/public';
 import { unwrap } from '@/lib/supabase/query';
 import { createClient, getUser } from '@/lib/supabase/server';
 import type { ClassItem, CourseDetail, DetailChapter, ReviewItem } from '@/types';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { unstable_cache } from 'next/cache';
+import type { Database } from '../../supabase/database.types';
 
 /**
  * 공개 카탈로그 캐시 수명 (DC-51). 태그 무효화가 정확성을 책임지므로 이 값은
@@ -124,10 +130,7 @@ export const getCatalog = unstable_cache(
  * 없는 slug를 첫 번째 클래스로 대체하는 바람에 결제 화면이 다른 클래스를 표시했다.
  */
 export const getCourseSummary = unstable_cache(
-  async (
-    slug: string,
-    locale: string,
-  ): Promise<{ course: ClassItem; courseId: string } | null> => {
+  async (slug: string, locale: string): Promise<{ course: ClassItem; courseId: string } | null> => {
     const supabase = createPublicClient();
     const row = unwrap(
       await supabase.from('course_catalog').select(CATALOG_COLUMNS).eq('slug', slug).maybeSingle(),
@@ -169,9 +172,7 @@ export async function getEnrolledCourses(locale: string): Promise<EnrolledCourse
       .eq('status', 'active'),
     '수강권',
   );
-  const courseIds = (enrollments ?? [])
-    .map((e) => e.course_id)
-    .filter((id): id is string => !!id);
+  const courseIds = (enrollments ?? []).map((e) => e.course_id).filter((id): id is string => !!id);
   if (courseIds.length === 0) return [];
 
   const [rowsRes, completedRes] = await Promise.all([
@@ -269,6 +270,52 @@ type PublicCourseDetail = Pick<CourseDetail, 'course' | 'courseId' | 'chapters' 
  * 상단 getCourseSummary와 쿼리가 겹치지만 일부러 인라인했다 — `unstable_cache` 중첩은
  * 보장되지 않는다.
  */
+/** 상세의 후기 조회 열 — 공개 상세와 작성본 미리보기가 같은 모양을 쓴다. */
+const REVIEW_COLUMNS = 'id, rating, content, created_at, profiles(display_name, avatar_url)';
+/** 무한 증가 방지용 상한 — UI 페이지네이션이 아니라 응답 크기 백스톱이다(코드리뷰 M-13). */
+const REVIEW_LIMIT = 50;
+
+function toReviewItems(rows: unknown): ReviewItem[] {
+  return (
+    (rows ?? []) as Array<{
+      id: string;
+      rating: number;
+      content: string | null;
+      created_at: string | null;
+      profiles: { display_name: string | null; avatar_url: string | null } | null;
+    }>
+  ).map((r) => ({
+    id: r.id,
+    userName: r.profiles?.display_name ?? '수강생',
+    avatar: r.profiles?.avatar_url ?? DEFAULT_AVATAR,
+    rating: r.rating,
+    date: formatReviewDate(r.created_at),
+    content: r.content ?? '',
+  }));
+}
+
+/**
+ * 상세 화면의 차시 목록 — 공개 상세와 운영자 미리보기가 **같은 함수**로 읽는다. 행 상한
+ * (PostgREST max_rows)에서 잘리지 않게 끝까지 나눠 읽고(차시 수·총 길이를 이 목록으로 센다),
+ * 쪽이 갈려도 순서가 흔들리지 않게 order_index 다음 id로 정렬한다. 둘이 다르게 읽으면
+ * 미리보기에서 확인한 마지막 차시가 공개 화면에서 빠질 수 있다.
+ */
+function selectCourseLessons(client: SupabaseClient<Database>, courseId: string) {
+  return selectAllPages((from, to) =>
+    client
+      .from('lessons')
+      .select(
+        'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
+        // 전체 수로 마지막 쪽을 알아본다 — 빈 쪽 확인용 두 번째 왕복을 없앤다.
+        { count: 'exact' },
+      )
+      .eq('course_id', courseId)
+      .order('order_index', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to),
+  );
+}
+
 const getPublicCourseDetail = unstable_cache(
   async (slug: string, locale: string): Promise<PublicCourseDetail | null> => {
     const supabase = createPublicClient();
@@ -283,21 +330,14 @@ const getPublicCourseDetail = unstable_cache(
 
     const admin = createAdminClient();
     const [lessonsRes, reviewsRes] = await Promise.all([
-      admin
-        .from('lessons')
-        .select(
-          'id, title, chapter_index, chapter_title, order_index, duration_sec, is_preview, mux_playback_id',
-        )
-        .eq('course_id', courseId)
-        .order('order_index', { ascending: true }),
+      selectCourseLessons(admin, courseId),
       supabase
         .from('reviews')
-        .select('id, rating, content, created_at, profiles(display_name, avatar_url)')
+        .select(REVIEW_COLUMNS)
         .eq('course_id', courseId)
         .order('created_at', { ascending: false })
-        // 무한 증가 방지용 상한 — UI 페이지네이션이 아니라 응답 크기 백스톱이다(코드리뷰 M-13).
         // 평균 평점·후기 수는 course_catalog 뷰가 집계하므로 이 상한에 영향받지 않는다.
-        .limit(50),
+        .limit(REVIEW_LIMIT),
     ]);
 
     const chapters = buildDetailChapters(
@@ -305,33 +345,54 @@ const getPublicCourseDetail = unstable_cache(
       locale,
     );
 
-    const reviews: ReviewItem[] = (
-      (unwrap(reviewsRes, '후기') ?? []) as unknown as Array<{
-        id: string;
-        rating: number;
-        content: string | null;
-        created_at: string | null;
-        profiles: { display_name: string | null; avatar_url: string | null } | null;
-      }>
-    ).map((r) => ({
-      id: r.id,
-      userName: r.profiles?.display_name ?? '수강생',
-      avatar: r.profiles?.avatar_url ?? DEFAULT_AVATAR,
-      rating: r.rating,
-      date: formatReviewDate(r.created_at),
-      content: r.content ?? '',
-    }));
+    const reviews = toReviewItems(unwrap(reviewsRes, '후기'));
 
-    return { course: toClassItem(row as CatalogRow, locale), courseId, chapters, reviews };
+    return {
+      course: toClassItem(row as CatalogRow, locale),
+      courseId,
+      chapters,
+      reviews,
+    };
   },
   ['course-detail-public'],
   { tags: [CATALOG_TAG], revalidate: CATALOG_REVALIDATE_SEC },
 );
 
+/**
+ * 강사가 게시한 상세페이지 섹션(공개본). CATALOG_COLUMNS(목록과 공유)에 넣지 않고 상세에서만
+ * 따로 읽는다 — 긴 JSON이 목록 조회까지 무겁게 만들지 않도록. anon RLS가 게시된 클래스만 연다.
+ *
+ * 조회 **실패는 던진다** — 던진 결과는 캐시에 저장되지 않는다. 실패를 null로 돌려주면 "게시본
+ * 없음"이 캐시에 얼어 DB가 복구돼도 새 쓰기가 없는 한 최대 CATALOG_REVALIDATE_SEC 동안 폴백만
+ * 나간다. 행이 없거나 형식이 어긋난 것은 정상 결과(null)라 캐시해도 된다. 매핑한 결과만 넣는다.
+ */
+const getPublicPageSections = unstable_cache(
+  async (courseId: string, locale: string): Promise<SectionView[] | null> => {
+    const supabase = createPublicClient();
+    const row = unwrap(
+      await supabase.from('courses').select('page_sections').eq('id', courseId).maybeSingle(),
+      '상세페이지 섹션',
+    );
+    const page = parseCoursePage(row?.page_sections);
+    return page ? toSectionViews(page, locale) : null;
+  },
+  ['course-page-public'],
+  { tags: [CATALOG_TAG], revalidate: CATALOG_REVALIDATE_SEC },
+);
+
 export async function getCourseDetail(slug: string, locale: string): Promise<CourseDetail | null> {
-  const publicPart = await getPublicCourseDetail(slug, locale);
-  if (!publicPart) return null;
-  const { courseId } = publicPart;
+  const basePart = await getPublicCourseDetail(slug, locale);
+  if (!basePart) return null;
+  const { courseId } = basePart;
+
+  // 상세페이지는 부가 콘텐츠다 — 읽기에 실패해도 화면 전체를 깨뜨리지 않고 폴백(대표 요약 +
+  // 커리큘럼)으로 내려간다. 이 폴백은 **캐시 밖**에서 고르므로 DB가 복구되면 다음 요청부터
+  // 게시본이 나간다(마이그레이션 적용 전에도 상세 화면이 열린다).
+  const pageSections = await getPublicPageSections(courseId, locale).catch((err: unknown) => {
+    console.error('[catalog] 상세페이지 섹션 조회 실패', err instanceof Error ? err.message : err);
+    return null;
+  });
+  const publicPart = { ...basePart, pageSections };
 
   // 여기부터는 요청마다 실제 세션으로 판정한다 — 캐시에 섞이면 다른 사용자에게 샌다.
   const user = await getUser();
@@ -355,5 +416,98 @@ export async function getCourseDetail(slug: string, locale: string): Promise<Cou
     ...publicPart,
     canReview: !!accessRes.data,
     myReview: my ? { id: my.id, rating: my.rating, content: my.content ?? '' } : null,
+  };
+}
+
+/**
+ * 운영자 **작성본 미리보기** — 초안 상세페이지를 수강생 화면과 같은 모양으로 만든다.
+ *
+ * 운영자 본인 세션(쿠키 클라이언트)으로 읽는다 — 미게시 클래스·차시·초안은 관리자 RLS
+ * 정책만 허용하므로, 화면의 role 가드와 조회 시점의 RLS가 이중으로 막는다. 캐시하지 않는다 — 초안은 운영자 한 사람의 작업물이고,
+ * 저장할 때마다 달라진다. course_catalog 뷰는 게시된 클래스만 담아서 courses를 직접 읽는다.
+ * 평점·후기 수·수강생 수는 공개 화면과 같은 기준(course_catalog 뷰의 정의)으로 직접 센다 —
+ * 뷰는 게시된 클래스만 담아서, 공개했다가 초안으로 내린 클래스(후기·수강권이 남아 있다)를
+ * 뷰로 읽으면 실제 후기를 보여 주면서 평점·수강생은 0으로 그린다. 후기는 같은 목록을 싣는다.
+ */
+export async function getCoursePreview(
+  courseId: string,
+  locale: string,
+): Promise<
+  (Omit<CourseDetail, 'canReview' | 'myReview'> & { draftUpdatedAt: string | null }) | null
+> {
+  // 운영자 **본인 세션**으로 읽는다 — 화면의 role 확인 뒤 권한이 회수돼도 조회 시점의 RLS
+  // (관리자 정책)가 다시 막는다. service_role로 읽으면 앞선 확인이 유일한 관문이 된다.
+  const admin = await createClient();
+  const [courseRes, lessonsRes, draftRes, ratingsRes, studentsRes, reviewsRes] = await Promise.all([
+    admin
+      .from('courses')
+      .select(
+        'id, slug, title, description, thumbnail_url, price_krw, list_price_krw, category, level, tags, instructor_title, page_sections',
+      )
+      .eq('id', courseId)
+      .maybeSingle(),
+    // 공개 상세와 같은 조회 — 미리보기에서 확인한 커리큘럼이 학생에게 그대로 보여야 한다.
+    selectCourseLessons(admin, courseId),
+    admin
+      .from('course_page_drafts')
+      .select('sections, updated_at')
+      .eq('course_id', courseId)
+      .maybeSingle(),
+    // 별점별 건수만 DB가 센다(head) — 평점 행을 읽으면 PostgREST 행 상한에서 잘린다.
+    Promise.all(
+      [1, 2, 3, 4, 5].map((star) =>
+        admin
+          .from('reviews')
+          .select('*', { count: 'exact', head: true })
+          .eq('course_id', courseId)
+          .eq('rating', star),
+      ),
+    ),
+    // 관리자 RLS(enrollments_select_own의 is_admin)로 전체 수강권이 보인다.
+    admin
+      .from('enrollments')
+      .select('*', { count: 'exact', head: true })
+      .eq('course_id', courseId)
+      .eq('status', 'active'),
+    admin
+      .from('reviews')
+      .select(REVIEW_COLUMNS)
+      .eq('course_id', courseId)
+      .order('created_at', { ascending: false })
+      .limit(REVIEW_LIMIT),
+  ]);
+
+  // 조회 실패를 "초안 없음"·"빈 커리큘럼"으로 삼키면 운영자가 낡거나 빠진 내용을
+  // 게시 직전 확인본으로 믿게 된다 — 실패는 던진다(편집기 로드와 같은 규칙).
+  const course = unwrap(courseRes, '미리보기 클래스');
+  if (!course) return null;
+  const lessons = (unwrap(lessonsRes, '미리보기 차시') ?? []) as DetailLessonRow[];
+  const draftRow = unwrap(draftRes, '미리보기 초안');
+  const ratingError = ratingsRes.find((r) => r.error)?.error;
+  if (ratingError) throw new Error(`미리보기 평점 조회 실패: ${ratingError.message}`);
+  const ratings = summarizeRatingCounts(ratingsRes.map((r) => r.count ?? 0));
+  if (studentsRes.error) throw new Error(`미리보기 수강생 조회 실패: ${studentsRes.error.message}`);
+  const reviews = toReviewItems(unwrap(reviewsRes, '미리보기 후기'));
+
+  // 초안 → 공개본 순. 둘 다 없으면 게시 전 공개 화면과 같은 폴백(null)이다.
+  const page = parseCoursePage(draftRow?.sections) ?? parseCoursePage(course.page_sections);
+
+  const row: CatalogRow = {
+    ...course,
+    rating: ratings.rating,
+    review_count: ratings.count,
+    students_count: studentsRes.count ?? 0,
+    duration_sec: lessons.reduce((sum, l) => sum + (l.duration_sec ?? 0), 0),
+    lesson_count: lessons.length,
+  };
+
+  return {
+    course: toClassItem(row, locale),
+    courseId: course.id,
+    chapters: buildDetailChapters(lessons, locale),
+    reviews,
+    pageSections: page ? toSectionViews(page, locale) : null,
+    // 미리보기가 편집기가 확인한 버전과 같은 초안인지 대조하는 데 쓴다.
+    draftUpdatedAt: draftRow?.updated_at ?? null,
   };
 }
