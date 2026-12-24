@@ -2,6 +2,7 @@ import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
+import { QUIZ_LEVELS, QUIZ_TASTES } from '@/lib/quiz/match';
 import { runStorageCleanup } from '@/lib/storage/cleanup-runner';
 import { COURSE_IMAGE_BUCKET, ownedImageKey } from '@/lib/storage/course-image';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -19,10 +20,10 @@ const BodySchema = z
     titleEn: z.string().trim().max(200).optional(),
     descriptionKo: z.string().trim().max(5000).optional(),
     descriptionEn: z.string().trim().max(5000).optional(),
-    instructorTitleKo: z.string().trim().max(200).optional(),
-    instructorTitleEn: z.string().trim().max(200).optional(),
     category: z.string().trim().max(80).nullable().optional(),
     level: z.enum(['초급', '중급', '상급']).nullable().optional(),
+    quizLevels: z.array(z.enum(QUIZ_LEVELS)).max(QUIZ_LEVELS.length).optional(),
+    quizTastes: z.array(z.enum(QUIZ_TASTES)).max(QUIZ_TASTES.length).optional(),
     priceKrw: z.number().int().min(0).optional(),
     listPriceKrw: z.number().int().min(0).nullable().optional(),
     status: z.enum(['draft', 'published']).optional(),
@@ -77,19 +78,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (b.status !== undefined) patch.status = b.status;
   if (b.category !== undefined) patch.category = b.category;
   if (b.level !== undefined) patch.level = b.level;
+  if (b.quizLevels !== undefined) patch.quiz_levels = b.quizLevels;
+  if (b.quizTastes !== undefined) patch.quiz_tastes = b.quizTastes;
 
   // jsonb 필드는 기존 값을 읽어 병합해야 반대편 로케일이 날아가지 않는다.
   const touchesI18n =
     b.titleKo !== undefined ||
     b.titleEn !== undefined ||
     b.descriptionKo !== undefined ||
-    b.descriptionEn !== undefined ||
-    b.instructorTitleKo !== undefined ||
-    b.instructorTitleEn !== undefined;
+    b.descriptionEn !== undefined;
   if (touchesI18n) {
     const { data: current } = await admin
       .from('courses')
-      .select('title, description, instructor_title')
+      .select('title, description')
       .eq('id', id)
       .maybeSingle();
     if (!current) {
@@ -101,13 +102,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (b.descriptionKo !== undefined || b.descriptionEn !== undefined) {
       patch.description = mergeI18n(current.description, b.descriptionKo, b.descriptionEn);
     }
-    if (b.instructorTitleKo !== undefined || b.instructorTitleEn !== undefined) {
-      patch.instructor_title = mergeI18n(
-        current.instructor_title,
-        b.instructorTitleKo,
-        b.instructorTitleEn,
-      );
-    }
   }
 
   const { data: course, error } = await admin
@@ -116,7 +110,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .eq('id', id)
     .select('id, status, price_krw, list_price_krw')
     .single();
-  if (error || !course) {
+  if (error?.code === '23503') {
+    return problem(
+      400,
+      'invalid-category',
+      'Unknown category',
+      '없는 카테고리입니다. 새로고침해 주세요.',
+    );
+  }
+  // PGRST116 = 갱신된 행이 없음. 그 밖의 오류를 "없는 클래스"로 알리면 원인을 찾을 수 없다.
+  if (error && error.code !== 'PGRST116') {
+    return problemWithCause(
+      500,
+      'course-update-failed',
+      'Course update failed',
+      '클래스를 저장하지 못했습니다.',
+      error,
+    );
+  }
+  if (!course) {
     return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
   }
 

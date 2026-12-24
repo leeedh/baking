@@ -11,34 +11,43 @@ import type { CoursePage, I18nText, PageSection, SectionOf, Tone } from './schem
  * hero·curriculum은 내용이 없어도 남는다 — 사이트가 채우는 자리 표시이기 때문이다.
  */
 export type SectionView =
+  /** `sample`·`sampleGroups`·`photoPlaceholder`는 편집기 미리보기(sample.ts)만 채운다. */
   | { type: 'hero'; tone: Tone }
   | { type: 'curriculum'; tone: Tone }
   | {
       type: 'gallery';
       tone: Tone;
       variant: 'single' | 'two' | 'scroll';
-      photos: Array<{ url: string; alt: string; caption: string }>;
+      /** url이 null이면 아직 올리지 않은 사진 자리다. */
+      photos: Array<{ url: string | null; alt: string; caption: string }>;
+      sample?: boolean;
     }
   | {
       type: 'skills';
       tone: Tone;
       variant: 'left' | 'right' | 'list';
       photoUrl: string | null;
-      items: Array<{ name: string; desc: string }>;
+      /** 설명은 desc가 첫 줄, moreDescs가 나머지 — 캐시된 옛 값에는 moreDescs가 없다. */
+      items: Array<{ name: string; desc: string; moreDescs?: string[] }>;
+      photoPlaceholder?: boolean;
+      sample?: boolean;
     }
-  | { type: 'audience'; tone: Tone; variant: 'cards' | 'list'; items: string[] }
+  | { type: 'audience'; tone: Tone; variant: 'cards' | 'list'; items: string[]; sample?: boolean }
   | {
       type: 'materials';
       tone: Tone;
       variant: 'two' | 'list';
       required: string[];
       optional: string[];
+      sampleGroups?: Array<'required' | 'optional'>;
+      sample?: boolean;
     }
   | {
       type: 'faq';
       tone: Tone;
       variant: 'accordion' | 'plain';
       items: Array<{ q: string; a: string }>;
+      sample?: boolean;
     };
 
 /** 로케일 값 → 없거나 비었으면 ko로 폴백(빈 문자열도 "번역 없음"으로 본다). */
@@ -46,6 +55,15 @@ const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim() || (t
 
 type SkillItem = SectionOf<'skills'>['items'][number];
 type FaqItem = SectionOf<'faq'>['items'][number];
+
+/** 빈 줄을 빼고 남은 첫 줄을 desc로 올린다. */
+function skillView(i: SkillItem, locale: string) {
+  const [desc = '', ...more] = [i.desc, ...(i.moreDescs ?? [])]
+    .map((d) => pick(d, locale))
+    .filter(Boolean);
+  const view = { name: pick(i.name, locale), desc };
+  return more.length > 0 ? { ...view, moreDescs: more } : view;
+}
 
 /** 그 로케일 화면에 그려지는 항목인가 — 화면 매핑과 공개본이 같은 규칙을 쓴다. */
 const skillRenders = (i: SkillItem, locale: string) => pick(i.name, locale) !== '';
@@ -61,7 +79,7 @@ export function hasContent(section: PageSection): boolean {
   return routing.locales.some((l) => viewHasContent(toView(section, l)));
 }
 
-function toView(section: PageSection, locale: string): SectionView {
+export function toView(section: PageSection, locale: string): SectionView {
   switch (section.type) {
     case 'hero':
     case 'curriculum':
@@ -85,7 +103,7 @@ function toView(section: PageSection, locale: string): SectionView {
         photoUrl: section.photoUrl,
         items: section.items
           .filter((i) => skillRenders(i, locale))
-          .map((i) => ({ name: pick(i.name, locale), desc: pick(i.desc, locale) })),
+          .map((i) => skillView(i, locale)),
       };
     case 'audience':
       return {
@@ -173,7 +191,11 @@ export function publicSnapshot(page: CoursePage): CoursePage {
         const items = s.items.flatMap((i) => {
           const shown = routing.locales.filter((l) => skillRenders(i, l));
           if (shown.length === 0) return [];
-          return [{ name: redactText(i.name, shown), desc: redactText(i.desc, shown) }];
+          const item = { name: redactText(i.name, shown), desc: redactText(i.desc, shown) };
+          const more = (i.moreDescs ?? [])
+            .filter((d) => shown.some((l) => pick(d, l) !== ''))
+            .map((d) => redactText(d, shown));
+          return [more.length > 0 ? { ...item, moreDescs: more } : item];
         });
         // 그려지는 기술이 하나도 없으면 섹션째 화면에서 빠진다(viewHasContent) — 사진도 함께 뺀다.
         const photoShown = s.variant !== 'list' && items.length > 0;

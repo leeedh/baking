@@ -15,7 +15,13 @@ export interface Blocker {
 }
 
 export interface BlockerInput {
-  course: { titleKo: string; thumbnailUrl: string; priceKrw: number };
+  course: {
+    titleKo: string;
+    thumbnailUrl: string;
+    priceKrw: number;
+    quizLevels: string[];
+    quizTastes: string[];
+  };
   lessons: Array<{ chapterIndex: number; hasVideo: boolean; isPreview: boolean }>;
   page: CoursePage;
   pageStatus: PageStatus;
@@ -36,6 +42,9 @@ export function courseBlockers({ course, lessons, page, pageStatus }: BlockerInp
     push('클래스 명칭이 아직 기본값입니다.', 'info');
   }
   if (!course.thumbnailUrl) push('커버 이미지가 없습니다.', 'info');
+  if (course.quizLevels.length + course.quizTastes.length === 0) {
+    push('추천 진단 대상을 고르지 않아 진단 결과에 거의 나오지 않습니다.', 'info');
+  }
   if (course.priceKrw <= 0) push('판매가가 0원입니다.', 'price');
 
   const inbox = lessons.filter((l) => l.chapterIndex === 0).length;

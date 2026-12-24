@@ -87,12 +87,6 @@ export default function ClassCard({ cls }: ClassCardProps) {
           {/* Instructor detailed profile header */}
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-xs font-bold text-gold-deep shrink-0">{cls.instructor}</span>
-            <span className="text-[11px] text-brown-medium/50" aria-hidden>
-              |
-            </span>
-            <span className="text-[11px] text-brown-medium font-light truncate">
-              {cls.instructorTitle}
-            </span>
           </div>
 
           {/*

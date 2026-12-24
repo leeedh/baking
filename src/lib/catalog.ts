@@ -1,6 +1,8 @@
 import 'server-only';
 
+import { BRAND_INSTRUCTOR } from '@/lib/brand';
 import { CATALOG_TAG } from '@/lib/cache-tags';
+import type { CourseCategory } from '@/lib/course-categories';
 import { parseCoursePage } from '@/lib/course-page/schema';
 import { type SectionView, toSectionViews } from '@/lib/course-page/view';
 import { pickLocale } from '@/lib/i18n-json';
@@ -25,15 +27,12 @@ import type { Database } from '../../supabase/database.types';
  */
 const CATALOG_REVALIDATE_SEC = 3600;
 
-// 단일 브랜드(1인 파티시에) — courses에 강사명 컬럼이 없어 상수로 표기. 직함만 i18n(instructor_title).
-const BRAND_INSTRUCTOR = '김소우 (Sowoo Kim)';
-
 // 아바타 미설정 후기용 중립 플레이스홀더(외부 요청 없이 인라인).
 const DEFAULT_AVATAR =
   "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' fill='%23EFE8DC'/><circle cx='20' cy='16' r='7' fill='%23B0863C'/><rect x='8' y='27' width='24' height='14' rx='7' fill='%23B0863C'/></svg>";
 
 const CATALOG_COLUMNS =
-  'id, slug, title, description, thumbnail_url, price_krw, list_price_krw, category, level, tags, instructor_title, rating, review_count, students_count, duration_sec, lesson_count';
+  'id, slug, title, description, thumbnail_url, price_krw, list_price_krw, category, level, tags, rating, review_count, students_count, duration_sec, lesson_count, quiz_levels, quiz_tastes';
 
 type CatalogRow = {
   id: string | null;
@@ -46,12 +45,13 @@ type CatalogRow = {
   category: string | null;
   level: string | null;
   tags: string[] | null;
-  instructor_title: unknown;
   rating: number | null;
   review_count: number | null;
   students_count: number | null;
   duration_sec: number | null;
   lesson_count: number | null;
+  quiz_levels?: string[] | null;
+  quiz_tastes?: string[] | null;
 };
 
 /** 총 재생시간·차시 수를 목록/상세 상단 표기 문자열로. */
@@ -87,7 +87,6 @@ function toClassItem(row: CatalogRow, locale: string): ClassItem {
     id: row.slug ?? row.id ?? '',
     title: pickLocale(row.title, locale),
     instructor: BRAND_INSTRUCTOR,
-    instructorTitle: pickLocale(row.instructor_title, locale),
     description: pickLocale(row.description, locale),
     price: row.price_krw ?? 0,
     originalPrice: row.list_price_krw ?? row.price_krw ?? 0,
@@ -99,6 +98,8 @@ function toClassItem(row: CatalogRow, locale: string): ClassItem {
     duration: formatDuration(row.duration_sec ?? 0, row.lesson_count ?? 0, locale),
     studentsCount: row.students_count ?? 0,
     tags: row.tags ?? [],
+    quizLevels: row.quiz_levels ?? [],
+    quizTastes: row.quiz_tastes ?? [],
   };
 }
 
@@ -120,7 +121,28 @@ export const getCatalog = unstable_cache(
     );
     return ((data ?? []) as CatalogRow[]).map((row) => toClassItem(row, locale));
   },
-  ['catalog-list'],
+  ['catalog-list-v2'],
+  { tags: [CATALOG_TAG], revalidate: CATALOG_REVALIDATE_SEC },
+);
+
+/** 카테고리 목록(표시 순). 값은 `courses.category`와 같은 한국어 이름이다. */
+export const getCategories = unstable_cache(
+  async (locale: string): Promise<CourseCategory[]> => {
+    const supabase = createPublicClient();
+    const data = unwrap(
+      await supabase
+        .from('course_categories')
+        .select('name_ko, name_en')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      '카테고리',
+    );
+    return (data ?? []).map((c) => ({
+      value: c.name_ko,
+      label: (locale === 'en' && c.name_en) || c.name_ko,
+    }));
+  },
+  ['course-categories'],
   { tags: [CATALOG_TAG], revalidate: CATALOG_REVALIDATE_SEC },
 );
 
@@ -442,7 +464,7 @@ export async function getCoursePreview(
     admin
       .from('courses')
       .select(
-        'id, slug, title, description, thumbnail_url, price_krw, list_price_krw, category, level, tags, instructor_title, page_sections',
+        'id, slug, title, description, thumbnail_url, price_krw, list_price_krw, category, level, tags, page_sections',
       )
       .eq('id', courseId)
       .maybeSingle(),

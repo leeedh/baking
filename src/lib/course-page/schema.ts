@@ -52,6 +52,8 @@ export const LIMITS = {
   skills: 8,
   skillName: 30,
   skillDesc: 80,
+  /** 기술 하나의 설명 줄 수(첫 줄 `desc` 포함). */
+  skillDescs: 5,
   audience: 6,
   audienceItem: 60,
   materials: 15,
@@ -99,7 +101,17 @@ const SkillsSection = z.object({
   variant: z.enum(VARIANTS.skills),
   photoUrl: imageUrl.nullable(),
   items: z
-    .array(z.object({ name: text(LIMITS.skillName), desc: text(LIMITS.skillDesc) }))
+    .array(
+      z.object({
+        name: text(LIMITS.skillName),
+        desc: text(LIMITS.skillDesc),
+        // 둘째 줄부터. 선택 필드라 설명이 하나뿐이던 저장본·백업이 그대로 읽힌다.
+        moreDescs: z
+          .array(text(LIMITS.skillDesc))
+          .max(LIMITS.skillDescs - 1)
+          .optional(),
+      }),
+    )
     .max(LIMITS.skills),
 });
 

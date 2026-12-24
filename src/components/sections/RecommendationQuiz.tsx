@@ -2,6 +2,14 @@
 
 import Button from '@/components/ui/Button';
 import { useRouter } from '@/i18n/navigation';
+import { type CourseCategory, categoryLabel } from '@/lib/course-categories';
+import {
+  QUIZ_LEVELS,
+  QUIZ_TASTES,
+  type QuizLevel,
+  type QuizTaste,
+  pickQuizCourse,
+} from '@/lib/quiz/match';
 import { ChevronRight, Star } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
@@ -10,11 +18,10 @@ import type { ClassItem } from '../../types';
 interface RecommendationQuizProps {
   /** course_catalog 뷰에서 서버가 로드한 게시 클래스 목록. */
   classes: ClassItem[];
+  categories: CourseCategory[];
 }
 
-/** 문항 값은 매칭 로직의 키다 — 라벨만 메시지 카탈로그에서 꺼낸다. */
-const STEP_1_VALUES = ['beginner', 'hobbyist', 'expert'] as const;
-const STEP_2_VALUES = ['sweet', 'butter', 'french'] as const;
+/** 문항 값(QUIZ_LEVELS·QUIZ_TASTES)은 강좌에 저장되는 값이다 — 라벨만 메시지에서 꺼낸다. */
 const STEP_1_KEYS = ['step1Beginner', 'step1Hobbyist', 'step1Expert'] as const;
 const STEP_2_KEYS = ['step2Sweet', 'step2Butter', 'step2French'] as const;
 
@@ -37,13 +44,13 @@ function QuizOption({ label, onSelect }: { label: string; onSelect: () => void }
 
 // DC-96 · 추천 퀴즈. 온라인 클래스 페이지(/classes) 전용 섹션으로 분리.
 // 앵커 id는 히어로의 "퀴즈 바로가기"가 /classes#baking-quiz-section으로 넘어올 때 스크롤 타깃이 된다.
-export default function RecommendationQuiz({ classes }: RecommendationQuizProps) {
+export default function RecommendationQuiz({ classes, categories }: RecommendationQuizProps) {
   const tq = useTranslations('sections.quiz');
   const t = useTranslations();
   const router = useRouter();
 
   const [quizStep, setQuizStep] = useState(1);
-  const [quizLevel, setQuizLevel] = useState<string | null>(null);
+  const [quizLevel, setQuizLevel] = useState<QuizLevel>('beginner');
   const [quizResult, setQuizResult] = useState<ClassItem | null>(null);
   const stepRef = useRef<HTMLDivElement>(null);
 
@@ -54,32 +61,19 @@ export default function RecommendationQuiz({ classes }: RecommendationQuizProps)
   }, [quizStep]);
 
   // Interactive Quiz recommendation logic
-  const handleQuizAnswer = (step: number, answer: string) => {
-    if (step === 1) {
-      setQuizLevel(answer);
-      setQuizStep(2);
-      return;
-    }
+  const chooseLevel = (level: QuizLevel) => {
+    setQuizLevel(level);
+    setQuizStep(2);
+  };
 
-    // Select exact matched class
-    let matched: ClassItem | undefined;
-    if (answer === 'french' || quizLevel === 'expert') {
-      // High difficulty -> Tart or Macaron
-      matched = classes.find((c) => c.id === 'class-tart') || classes[0];
-    } else if (answer === 'butter') {
-      // Butter focus -> Cookies
-      matched = classes.find((c) => c.id === 'class-cookies') || classes[0];
-    } else {
-      matched = classes.find((c) => c.id === 'class-macarons') || classes[0];
-    }
-
-    setQuizResult(matched ?? null);
+  const chooseTaste = (taste: QuizTaste) => {
+    setQuizResult(pickQuizCourse(classes, { level: quizLevel, taste }) ?? null);
     setQuizStep(3);
   };
 
   const resetQuiz = () => {
     setQuizStep(1);
-    setQuizLevel(null);
+    setQuizLevel('beginner');
     setQuizResult(null);
   };
 
@@ -130,11 +124,11 @@ export default function RecommendationQuiz({ classes }: RecommendationQuizProps)
                 </div>
 
                 <div className="space-y-3">
-                  {STEP_1_VALUES.map((value, i) => (
+                  {QUIZ_LEVELS.map((value, i) => (
                     <QuizOption
                       key={value}
                       label={tq(STEP_1_KEYS[i])}
-                      onSelect={() => handleQuizAnswer(1, value)}
+                      onSelect={() => chooseLevel(value)}
                     />
                   ))}
                 </div>
@@ -151,11 +145,11 @@ export default function RecommendationQuiz({ classes }: RecommendationQuizProps)
                 </div>
 
                 <div className="space-y-3">
-                  {STEP_2_VALUES.map((value, i) => (
+                  {QUIZ_TASTES.map((value, i) => (
                     <QuizOption
                       key={value}
                       label={tq(STEP_2_KEYS[i])}
-                      onSelect={() => handleQuizAnswer(2, value)}
+                      onSelect={() => chooseTaste(value)}
                     />
                   ))}
                 </div>
@@ -184,7 +178,9 @@ export default function RecommendationQuiz({ classes }: RecommendationQuizProps)
                     className="w-20 h-20 rounded-lg object-cover border border-brown-light/80 shadow-card"
                   />
                   <div className="flex-1 space-y-1 min-w-0">
-                    <span className="text-xs text-terracotta font-bold">{quizResult.category}</span>
+                    <span className="text-xs text-terracotta font-bold">
+                      {categoryLabel(categories, quizResult.category)}
+                    </span>
                     <h3 className="font-serif text-sm font-bold text-brown leading-tight line-clamp-1">
                       {quizResult.title}
                     </h3>

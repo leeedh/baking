@@ -1,5 +1,5 @@
 import ClassesScreen from '@/components/ClassesScreen';
-import { getCatalog } from '@/lib/catalog';
+import { getCatalog, getCategories } from '@/lib/catalog';
 import { setRequestLocale } from 'next-intl/server';
 
 // DC-96 (PRD-F-20) · 온라인 클래스 목록. 홈 히어로 검색이 `?q=`로 넘어온다.
@@ -14,6 +14,6 @@ export default async function ClassesPage({
 }) {
   const [{ locale }, { q }] = await Promise.all([params, searchParams]);
   setRequestLocale(locale);
-  const classes = await getCatalog(locale);
-  return <ClassesScreen classes={classes} initialSearchQuery={q ?? ''} />;
+  const [classes, categories] = await Promise.all([getCatalog(locale), getCategories(locale)]);
+  return <ClassesScreen classes={classes} categories={categories} initialSearchQuery={q ?? ''} />;
 }
