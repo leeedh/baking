@@ -53,6 +53,14 @@ export type SectionView =
 /** 로케일 값 → 없거나 비었으면 ko로 폴백(빈 문자열도 "번역 없음"으로 본다). */
 const pick = (t: I18nText, locale: string) => pickLocale(t, locale).trim() || (t.ko ?? '').trim();
 
+/** 어느 언어 화면에도 그려지지 않는 빈 줄을 빼고, 남는 줄은 읽히는 언어 값만 남긴다. */
+function publicList(items: I18nText[]): I18nText[] {
+  return items.flatMap((t) => {
+    const shown = routing.locales.filter((l) => pick(t, l) !== '');
+    return shown.length > 0 ? [redactText(t, shown)] : [];
+  });
+}
+
 type SkillItem = SectionOf<'skills'>['items'][number];
 type FaqItem = SectionOf<'faq'>['items'][number];
 
@@ -171,6 +179,8 @@ export function toSectionViews(page: CoursePage, locale: string): SectionView[] 
  * 목록형(`list`) 배울 기술은 사진 없이 그린다(렌더러와 같은 규칙). 배치를 되돌릴 수 있게
  * 초안에는 전부 남는다.
  *
+ * 추천 대상·준비물의 빈 줄은 뺀다(`publicList`).
+ *
  * 짝을 이뤄야 그려지는 항목(배울 기술의 이름, FAQ의 질문·답)도 같다 — 어느 언어 화면에도
  * 그려지지 않는 항목은 빼고, 남는 항목도 어느 화면에서도 쓰이지 않는 언어 값은 비운다
  * (`redactText`). 그래서 공개본을 어느 로케일로 그려도 원본과 같은 화면이 나온다.
@@ -186,6 +196,12 @@ export function publicSnapshot(page: CoursePage): CoursePage {
       }
       if (s.type === 'gallery' && s.variant === 'single') {
         return { ...s, photos: s.photos.slice(0, 1) };
+      }
+      if (s.type === 'audience') {
+        return { ...s, items: publicList(s.items) };
+      }
+      if (s.type === 'materials') {
+        return { ...s, required: publicList(s.required), optional: publicList(s.optional) };
       }
       if (s.type === 'skills') {
         const items = s.items.flatMap((i) => {

@@ -25,18 +25,26 @@ interface Props {
   renderAuto: (type: 'hero' | 'curriculum', tone: Tone) => ReactNode;
   /** 편집기 미리보기에서 예시 내용에 붙이는 표시. 수강생 화면은 넘기지 않는다. */
   sampleLabel?: string;
+  /** 갤러리 예시의 표시 — 고칠 입력란이 없어 문구가 다르다. */
+  photoSampleLabel?: string;
 }
 
-export default function CoursePageSections({ sections, renderAuto, sampleLabel }: Props) {
+export default function CoursePageSections({
+  sections,
+  renderAuto,
+  sampleLabel,
+  photoSampleLabel,
+}: Props) {
   return (
     <div className="@container space-y-6">
       {sections.map((s) => {
         if (s.type === 'hero' || s.type === 'curriculum') {
           return <div key={s.type}>{renderAuto(s.type, s.tone)}</div>;
         }
+        const badge = s.type === 'gallery' ? photoSampleLabel : sampleLabel;
         return (
           <SectionFrame key={s.type} tone={s.tone}>
-            {s.sample && sampleLabel && <SampleBadge label={sampleLabel} />}
+            {s.sample && badge && <SampleBadge label={badge} />}
             {s.type === 'gallery' && <Gallery section={s} />}
             {s.type === 'skills' && <Skills section={s} />}
             {s.type === 'audience' && <Audience section={s} />}

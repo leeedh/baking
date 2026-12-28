@@ -5,7 +5,20 @@ import { readError } from '@/lib/api/read-error';
 import { cn } from '@/lib/cn';
 import { SECTION_LABELS, variantLabel } from '@/lib/course-page/labels';
 import { moveItem } from '@/lib/course-page/reorder';
-import { toPreviewViews } from '@/lib/course-page/sample';
+import {
+  type SampleRows,
+  editedText,
+  faqTexts,
+  fieldMemory,
+  gallerySampleCaptions,
+  listTexts,
+  orSample,
+  removeAt,
+  sampleRows,
+  sampleText,
+  skillTexts,
+  toPreviewViews,
+} from '@/lib/course-page/sample';
 import {
   AUTO_SECTION_TYPES,
   type CoursePage,
@@ -22,7 +35,18 @@ import { TONE_LABELS, TONE_STYLES } from '@/lib/course-page/tones';
 import { hasContent } from '@/lib/course-page/view';
 import { COURSE_IMAGE_MAX_BYTES, COURSE_IMAGE_MAX_LABEL } from '@/lib/storage/course-image';
 import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Plus, Trash2 } from 'lucide-react';
-import { createContext, useCallback, useContext, useId, useMemo, useRef, useState } from 'react';
+import {
+  type ChangeEvent,
+  type FocusEvent,
+  type MouseEvent,
+  createContext,
+  useCallback,
+  useContext,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 /**
  * 상세페이지 섹션 편집기 — 왼쪽은 섹션 목록과 선택한 섹션의 설정, 오른쪽은 수강생 화면
@@ -51,8 +75,83 @@ const ITEM_ROW = 'flex gap-2 items-start rounded-xl border border-brown-light p-
 const isAuto = (type: SectionType) => (AUTO_SECTION_TYPES as readonly string[]).includes(type);
 
 /** ko만 고치고 en은 보존한다. */
-const setKo = (t: I18nText, ko: string): I18nText => ({ ...t, ko });
-const emptyText = (): I18nText => ({ ko: '' });
+const setKo = (t: I18nText, ko: string): I18nText => editedText({ ...t, ko });
+const emptyText = (): I18nText => editedText({ ko: '' });
+const filled = (t: I18nText) => t.ko.trim() !== '';
+type SkillItem = SectionOf<'skills'>['items'][number];
+type FaqItem = SectionOf<'faq'>['items'][number];
+
+/**
+ * 예시를 보일 수 있는 입력란. 예시는 실제 값처럼 보여 일부만 고칠 수 있고, 포커스하면 전체
+ * 선택돼 바로 덮어쓸 수 있다. 예시 여부가 바뀌어도 DOM은 그대로라 한글 조합이 끊기지 않는다.
+ */
+function SampleField({
+  text,
+  onText,
+  rows,
+  ...props
+}: {
+  text: I18nText;
+  onText: (next: I18nText) => void;
+  /** 주면 textarea. */
+  rows?: number;
+  maxLength: number;
+  placeholder?: string;
+  'aria-label': string;
+}) {
+  const sample = sampleText(text);
+  const badgeId = useId();
+  const [memory] = useState(fieldMemory);
+  if (sample) memory.see(sample);
+  const field = {
+    ...props,
+    value: sample ?? text.ko,
+    'aria-describedby': sample ? badgeId : undefined,
+    className: cn(INPUT, sample && 'pr-12 border-dashed bg-cream text-brown-medium'),
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const { inputType } = e.nativeEvent as InputEvent;
+      const fromHistory = inputType === 'historyUndo' || inputType === 'historyRedo';
+      onText(memory.input(text, e.target.value, fromHistory));
+    },
+    onFocus: (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (sample) e.currentTarget.select();
+    },
+    // 첫 클릭의 mouseup이 전체 선택을 풀지 않게 한다. 다시 누르면 커서를 놓을 수 있다.
+    onMouseDown: (e: MouseEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (sample && document.activeElement !== e.currentTarget) {
+        e.preventDefault();
+        e.currentTarget.focus();
+      }
+    },
+  };
+  return (
+    <div className="relative flex-1 min-w-0">
+      {rows ? <textarea rows={rows} {...field} /> : <input {...field} />}
+      {sample && (
+        <span
+          id={badgeId}
+          className="pointer-events-none absolute right-2 top-2 text-[11px] font-bold text-brown-medium"
+        >
+          예시
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 짝이 맞아야 수강생 화면에 나오는 행의 안내. */
+function PairNotice({ children }: { children: string }) {
+  return <p className="text-[11px] font-semibold text-terracotta-deep">{children}</p>;
+}
+
+/** 아직 올리지 않은 사진 자리(저장되지 않는다). */
+function PhotoSlot() {
+  return (
+    <span className="w-24 aspect-[4/3] shrink-0 grid place-items-center rounded-lg border border-dashed border-brown-light bg-cream text-brown-medium">
+      <ImagePlus size={16} aria-hidden />
+    </span>
+  );
+}
 
 interface Props {
   courseId: string;
@@ -124,6 +223,8 @@ export default function PageSectionsEditor({
     () => ({ errors: uploadErrors, setError: setUploadError }),
     [uploadErrors, setUploadError],
   );
+  // 섹션을 바꿔도 어느 칸이 예시인지 남도록 편집기 최상위에서 한 번만 만든다.
+  const [samples] = useState(sampleRows);
   const [selected, setSelected] = useState<SectionType>('gallery');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
 
@@ -252,6 +353,7 @@ export default function PageSectionsEditor({
                 )
               }
               patch={patch}
+              samples={samples}
               skillsPhotoOp={skillsPhotoOp}
               gallery={{
                 pending: galleryPending,
@@ -294,8 +396,9 @@ export default function PageSectionsEditor({
               )}
             >
               <CoursePageSections
-                sections={toPreviewViews(page)}
-                sampleLabel="예시 — 수강생에게 보이지 않습니다"
+                sections={toPreviewViews(page, samples)}
+                sampleLabel="예시 — 입력란에서 수정하면 반영됩니다"
+                photoSampleLabel="예시 — 사진을 올리면 바뀝니다"
                 renderAuto={(type, tone) => (
                   <SectionFrame tone={tone}>
                     <p className={cn('text-xs font-bold mb-1', TONE_STYLES[tone].accent)}>
@@ -316,9 +419,9 @@ export default function PageSectionsEditor({
               />
             </div>
             <p className="text-[11px] text-brown-medium leading-relaxed">
-              비어 있는 섹션은 여기서만 예시로 보이며, 수강생 화면에는 비어 있거나 숨긴 섹션이
-              나오지 않습니다. 수정 내용은 초안에 자동 저장되고, 상단의 게시 버튼을 눌러야 수강생
-              화면에 반영됩니다.
+              예시는 입력란에서 수정한 내용만 저장됩니다. 수정하지 않으면 ‘비어 있음’으로 남고
+              수강생 화면에 나오지 않습니다. 수정 내용은 초안에 자동 저장되고, 상단의 게시 버튼을
+              눌러야 수강생 화면에 반영됩니다.
             </p>
           </section>
         </div>
@@ -341,6 +444,7 @@ function SectionSettings({
   section,
   onTone,
   patch,
+  samples,
   skillsPhotoOp,
   gallery,
 }: {
@@ -348,6 +452,7 @@ function SectionSettings({
   section: PageSection;
   onTone: (tone: Tone) => void;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
+  samples: SampleRows;
   skillsPhotoOp: { current: number };
   gallery: GalleryReservation;
 }) {
@@ -432,13 +537,20 @@ function SectionSettings({
         />
       )}
       {section.type === 'skills' && (
-        <SkillsFields courseId={courseId} section={section} patch={patch} photoOp={skillsPhotoOp} />
+        <SkillsFields
+          courseId={courseId}
+          section={section}
+          patch={patch}
+          photoOp={skillsPhotoOp}
+          sample={samples.skills}
+        />
       )}
       {section.type === 'audience' && (
         <TextList
           label="추천 대상"
           hint={`한 항목에 ${LIMITS.audienceItem}자 이내, 최대 ${LIMITS.audience}개`}
           items={section.items}
+          sample={samples.audience}
           max={LIMITS.audience}
           maxLength={LIMITS.audienceItem}
           placeholder="예: 페이스트리 결이 늘 무너졌던 분"
@@ -451,6 +563,7 @@ function SectionSettings({
             label="꼭 필요한 재료 · 도구"
             hint={`한 항목에 ${LIMITS.materialItem}자 이내`}
             items={section.required}
+            sample={samples.required}
             max={LIMITS.materials}
             maxLength={LIMITS.materialItem}
             placeholder="예: 무염버터 450g"
@@ -459,6 +572,7 @@ function SectionSettings({
           <TextList
             label="있으면 좋은 것"
             items={section.optional}
+            sample={samples.optional}
             max={LIMITS.materials}
             maxLength={LIMITS.materialItem}
             placeholder="예: 밀대 가이드"
@@ -466,7 +580,7 @@ function SectionSettings({
           />
         </>
       )}
-      {section.type === 'faq' && <FaqFields section={section} patch={patch} />}
+      {section.type === 'faq' && <FaqFields section={section} patch={patch} sample={samples.faq} />}
 
       <p className="rounded-lg bg-cream px-3 py-2.5 text-[11px] leading-relaxed text-brown-medium">
         서체 · 색상 · 여백은 사이트 디자인이 정합니다. 어두운 톤을 고르면 강조색이 자동으로 밝은
@@ -645,6 +759,23 @@ function GalleryFields({
         완성품 사진 · 가로 4:3 권장 · 최대 {LIMITS.photos}장 · 설명 {LIMITS.photoCaption}자 이내
       </p>
       <InlineError message={error} />
+      {section.photos.length === 0 && pending === 0 && (
+        <ul className="space-y-3">
+          {gallerySampleCaptions(section.variant).map((caption) => (
+            <li
+              key={caption}
+              className="flex items-center gap-3 rounded-xl border border-dashed border-brown-light p-2.5"
+            >
+              <PhotoSlot />
+              <p className="text-xs text-brown-medium">
+                <span className="font-bold">예시 · {caption}</span>
+                <br />
+                사진을 올리면 설명을 입력할 수 있습니다.
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="space-y-3" data-move-list={listId}>
         {section.photos.map((p, i) => (
           <li key={p.url} className="flex gap-3 rounded-xl border border-brown-light p-2.5">
@@ -712,19 +843,23 @@ function SkillsFields({
   section,
   patch,
   photoOp,
+  sample,
 }: {
   courseId: string;
   section: SectionOf<'skills'>;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
   photoOp: { current: number };
+  sample: SampleRows['skills'];
 }) {
   const { busy, error, upload } = usePhotoUpload(courseId, 'skills');
   const listId = useId();
-  type Item = SectionOf<'skills'>['items'][number];
+  type Item = SkillItem;
+  const rows = orSample(section.items, sample, skillTexts);
+  const update = (fn: (items: Item[]) => Item[]) =>
+    patch('skills', (s) => ({ ...s, items: fn(orSample(s.items, sample, skillTexts)) }));
   const setItem = (i: number, fn: (it: Item) => Item) =>
-    patch('skills', (s) => ({ ...s, items: s.items.map((it, j) => (j === i ? fn(it) : it)) }));
-  const move = (from: number, to: number) =>
-    patch('skills', (s) => ({ ...s, items: moveItem(s.items, from, to) }));
+    update((items) => items.map((it, j) => (j === i ? fn(it) : it)));
+  const move = (from: number, to: number) => update((items) => moveItem(items, from, to));
 
   return (
     <div className="space-y-4">
@@ -733,6 +868,7 @@ function SkillsFields({
           <p className={LABEL}>곁들일 사진(선택)</p>
           <InlineError message={error} />
           <div className="flex items-center gap-3">
+            {!section.photoUrl && <PhotoSlot />}
             {section.photoUrl && (
               <>
                 <img
@@ -776,19 +912,16 @@ function SkillsFields({
           개
         </p>
         <ol className="space-y-2" data-move-list={listId}>
-          {section.items.map((it, i) => (
+          {rows.map((it, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
             <li key={i} className={ITEM_ROW}>
               <div className="flex-1 min-w-0 space-y-2">
-                <input
-                  className={INPUT}
+                <SampleField
                   aria-label={`기술 ${i + 1} 이름`}
-                  value={it.name.ko}
+                  text={it.name}
                   maxLength={LIMITS.skillName}
                   placeholder="예: 3절 접기 푀유타주"
-                  onChange={(e) =>
-                    setItem(i, (x) => ({ ...x, name: setKo(x.name, e.target.value) }))
-                  }
+                  onText={(name) => setItem(i, (x) => ({ ...x, name }))}
                 />
                 <SkillDescs
                   index={i}
@@ -805,22 +938,23 @@ function SkillsFields({
                     })
                   }
                 />
+                {!filled(it.name) && [it.desc, ...(it.moreDescs ?? [])].some(filled) && (
+                  <PairNotice>이름을 입력해야 한국어 화면에 나옵니다.</PairNotice>
+                )}
               </div>
               <div className="flex flex-col gap-1">
                 <MoveButtons
                   listId={listId}
                   label={`기술 ${i + 1}`}
                   index={i}
-                  count={section.items.length}
+                  count={rows.length}
                   onMove={move}
                 />
                 <button
                   type="button"
                   className={ICON_BTN}
                   aria-label={`기술 ${i + 1} 빼기`}
-                  onClick={() =>
-                    patch('skills', (s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }))
-                  }
+                  onClick={() => update((items) => removeAt(items, i))}
                 >
                   <Trash2 size={14} aria-hidden />
                 </button>
@@ -828,15 +962,10 @@ function SkillsFields({
             </li>
           ))}
         </ol>
-        {section.items.length < LIMITS.skills && (
+        {rows.length < LIMITS.skills && (
           <AddButton
             label="기술 추가"
-            onClick={() =>
-              patch('skills', (s) => ({
-                ...s,
-                items: [...s.items, { name: emptyText(), desc: emptyText() }],
-              }))
-            }
+            onClick={() => update((items) => [...items, { name: emptyText(), desc: emptyText() }])}
           />
         )}
       </div>
@@ -861,15 +990,12 @@ function SkillDescs({
         {lines.map((line, j) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
           <li key={j} className="flex gap-1.5">
-            <input
-              className={INPUT}
+            <SampleField
               aria-label={`기술 ${index + 1} 설명 ${j + 1}`}
-              value={line.ko}
+              text={line}
               maxLength={LIMITS.skillDesc}
               placeholder="예: 버터가 녹지 않게 반죽 온도를 지키는 법"
-              onChange={(e) =>
-                onChange((all) => all.map((x, k) => (k === j ? setKo(x, e.target.value) : x)))
-              }
+              onText={(next) => onChange((all) => all.map((x, k) => (k === j ? next : x)))}
             />
             {lines.length > 1 && (
               <>
@@ -903,60 +1029,61 @@ function SkillDescs({
 function FaqFields({
   section,
   patch,
+  sample,
 }: {
   section: SectionOf<'faq'>;
   patch: <T extends SectionType>(type: T, fn: (s: SectionOf<T>) => SectionOf<T>) => void;
+  sample: SampleRows['faq'];
 }) {
   const listId = useId();
-  const setItem = (i: number, key: 'q' | 'a', value: string) =>
-    patch('faq', (s) => ({
-      ...s,
-      items: s.items.map((it, j) => (j === i ? { ...it, [key]: setKo(it[key], value) } : it)),
-    }));
-  const move = (from: number, to: number) =>
-    patch('faq', (s) => ({ ...s, items: moveItem(s.items, from, to) }));
+  type Item = FaqItem;
+  const rows = orSample(section.items, sample, faqTexts);
+  const update = (fn: (items: Item[]) => Item[]) =>
+    patch('faq', (s) => ({ ...s, items: fn(orSample(s.items, sample, faqTexts)) }));
+  const setItem = (i: number, key: 'q' | 'a', next: I18nText) =>
+    update((items) => items.map((it, j) => (j === i ? { ...it, [key]: next } : it)));
+  const move = (from: number, to: number) => update((items) => moveItem(items, from, to));
   return (
     <div className="space-y-2">
       <p className={LABEL}>
         질문 {LIMITS.faqQuestion}자 · 답변 {LIMITS.faqAnswer}자 · 최대 {LIMITS.faq}개
       </p>
       <ol className="space-y-2" data-move-list={listId}>
-        {section.items.map((it, i) => (
+        {rows.map((it, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
           <li key={i} className={ITEM_ROW}>
             <div className="flex-1 min-w-0 space-y-2">
-              <input
-                className={INPUT}
+              <SampleField
                 aria-label={`질문 ${i + 1}`}
-                value={it.q.ko}
+                text={it.q}
                 maxLength={LIMITS.faqQuestion}
                 placeholder="예: 오븐이 작아도 되나요?"
-                onChange={(e) => setItem(i, 'q', e.target.value)}
+                onText={(next) => setItem(i, 'q', next)}
               />
-              <textarea
-                className={INPUT}
+              <SampleField
                 aria-label={`답변 ${i + 1}`}
                 rows={3}
-                value={it.a.ko}
+                text={it.a}
                 maxLength={LIMITS.faqAnswer}
-                onChange={(e) => setItem(i, 'a', e.target.value)}
+                onText={(next) => setItem(i, 'a', next)}
               />
+              {filled(it.q) !== filled(it.a) && (
+                <PairNotice>질문과 답변을 모두 입력해야 한국어 화면에 나옵니다.</PairNotice>
+              )}
             </div>
             <div className="flex flex-col gap-1">
               <MoveButtons
                 listId={listId}
                 label={`질문 ${i + 1}`}
                 index={i}
-                count={section.items.length}
+                count={rows.length}
                 onMove={move}
               />
               <button
                 type="button"
                 className={ICON_BTN}
                 aria-label={`질문 ${i + 1} 빼기`}
-                onClick={() =>
-                  patch('faq', (s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }))
-                }
+                onClick={() => update((items) => removeAt(items, i))}
               >
                 <Trash2 size={14} aria-hidden />
               </button>
@@ -964,12 +1091,10 @@ function FaqFields({
           </li>
         ))}
       </ol>
-      {section.items.length < LIMITS.faq && (
+      {rows.length < LIMITS.faq && (
         <AddButton
           label="질문 추가"
-          onClick={() =>
-            patch('faq', (s) => ({ ...s, items: [...s.items, { q: emptyText(), a: emptyText() }] }))
-          }
+          onClick={() => update((items) => [...items, { q: emptyText(), a: emptyText() }])}
         />
       )}
     </div>
@@ -980,6 +1105,7 @@ function TextList({
   label,
   hint,
   items,
+  sample,
   max,
   maxLength,
   placeholder,
@@ -988,12 +1114,15 @@ function TextList({
   label: string;
   hint?: string;
   items: I18nText[];
+  /** 항목이 없을 때 깔 예시 행. */
+  sample: I18nText[];
   max: number;
   maxLength: number;
   placeholder?: string;
   onChange: (items: I18nText[]) => void;
 }) {
   const listId = useId();
+  const rows = orSample(items, sample, listTexts);
   return (
     <fieldset className="space-y-2">
       <legend className={LABEL}>
@@ -1001,39 +1130,36 @@ function TextList({
         {hint && <span className="font-normal"> · {hint}</span>}
       </legend>
       <ol className="space-y-2" data-move-list={listId}>
-        {items.map((it, i) => (
+        {rows.map((it, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 항목에 고유 id가 없고 순서 자체가 정체성이다.
           <li key={i} className="flex gap-2">
-            <input
-              className={INPUT}
+            <SampleField
               aria-label={`${label} ${i + 1}`}
-              value={it.ko}
+              text={it}
               maxLength={maxLength}
               placeholder={placeholder}
-              onChange={(e) =>
-                onChange(items.map((x, j) => (j === i ? setKo(x, e.target.value) : x)))
-              }
+              onText={(next) => onChange(rows.map((x, j) => (j === i ? next : x)))}
             />
             <MoveButtons
               listId={listId}
               label={`${label} ${i + 1}`}
               index={i}
-              count={items.length}
-              onMove={(from, to) => onChange(moveItem(items, from, to))}
+              count={rows.length}
+              onMove={(from, to) => onChange(moveItem(rows, from, to))}
             />
             <button
               type="button"
               className={ICON_BTN}
               aria-label={`${label} ${i + 1} 빼기`}
-              onClick={() => onChange(items.filter((_, j) => j !== i))}
+              onClick={() => onChange(removeAt(rows, i))}
             >
               <Trash2 size={14} aria-hidden />
             </button>
           </li>
         ))}
       </ol>
-      {items.length < max && (
-        <AddButton label="항목 추가" onClick={() => onChange([...items, emptyText()])} />
+      {rows.length < max && (
+        <AddButton label="항목 추가" onClick={() => onChange([...rows, emptyText()])} />
       )}
     </fieldset>
   );
