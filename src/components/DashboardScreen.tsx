@@ -8,7 +8,7 @@ import { Input, Textarea } from '@/components/ui/Field';
 import Modal from '@/components/ui/Modal';
 import { useAdminMutation } from '@/hooks/useAdminMutation';
 import { Link } from '@/i18n/navigation';
-import { ADMIN_SORTS, type AdminSortKey, sortAdminClasses } from '@/lib/admin-sort';
+import { ADMIN_SORTS, type AdminSortKey, ariaSortFor, sortAdminClasses } from '@/lib/admin-sort';
 import { readError } from '@/lib/api/read-error';
 import { formatCount, formatDate as formatDay, formatKrw } from '@/lib/format';
 import { ADMIN_INQUIRY_STATUS, ORDER_STATUS } from '@/lib/status-badges';
@@ -288,16 +288,28 @@ export default function DashboardScreen({
                   <th scope="col" className="py-4 px-6">
                     상태
                   </th>
-                  <th scope="col" className="py-4 px-6">
+                  <th scope="col" aria-sort={ariaSortFor('created', sortKey)} className="py-4 px-6">
                     등록일
                   </th>
-                  <th scope="col" className="py-4 px-6 text-right">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSortFor('price', sortKey)}
+                    className="py-4 px-6 text-right"
+                  >
                     판매가
                   </th>
-                  <th scope="col" className="py-4 px-6 text-right">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSortFor('sales', sortKey)}
+                    className="py-4 px-6 text-right"
+                  >
                     판매 수량
                   </th>
-                  <th scope="col" className="py-4 px-6 text-right">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSortFor('revenue', sortKey)}
+                    className="py-4 px-6 text-right"
+                  >
                     정산 매출
                   </th>
                   <th scope="col" className="py-4 px-6 text-center">
