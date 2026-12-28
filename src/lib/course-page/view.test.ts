@@ -279,3 +279,38 @@ describe('공개본 — 기술 사진', () => {
     expect(JSON.stringify(publicSnapshot(p))).toContain('kept.jpg');
   });
 });
+
+describe('공개본 — 추천 대상·재료/도구의 빈 항목', () => {
+  const page = () => {
+    const p = defaultCoursePage();
+    p.sections = p.sections.map((s) => {
+      const items = [{ ko: '' }, { ko: '버터' }, { ko: '  ' }, { ko: '', en: 'Flour' }];
+      if (s.type === 'audience') return { ...s, items };
+      if (s.type === 'materials') return { ...s, required: items, optional: [{ ko: '' }] };
+      return s;
+    });
+    return p;
+  };
+
+  it('어느 언어 화면에도 그려지지 않는 항목은 빼고 en만 있는 항목은 남긴다', () => {
+    const published = publicSnapshot(page());
+    const kept = [{ ko: '버터' }, { ko: '', en: 'Flour' }];
+    for (const s of published.sections) {
+      if (s.type === 'audience') expect(s.items).toEqual(kept);
+      if (s.type === 'materials') {
+        expect(s.required).toEqual(kept);
+        expect(s.optional).toEqual([]);
+      }
+    }
+  });
+
+  it('ko·en 화면 결과는 게시 전과 같고 초안은 바뀌지 않는다', () => {
+    const draft = page();
+    const before = JSON.stringify(draft);
+    const published = publicSnapshot(draft);
+    for (const locale of ['ko', 'en']) {
+      expect(toSectionViews(published, locale)).toEqual(toSectionViews(draft, locale));
+    }
+    expect(JSON.stringify(draft)).toBe(before);
+  });
+});
