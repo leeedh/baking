@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 같은 ref의 이전 실행은 새 푸시가 오면 취소한다.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # 리포 전체 `biome format`은 main에서도 실패한다(pre-existing, CLAUDE.md 참조).
+      # 포맷터를 끄고 lint·organizeImports 위반만 게이트한다.
+      - name: Lint
+        run: pnpm exec biome check --formatter-enabled=false .
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      # 빌드는 Supabase·Toss에 실제로 붙지 않는다 — 자리표시 값으로 컴파일·프리렌더만 검증한다.
+      # 실키·서버 시크릿은 CI에 두지 않는다.
+      #
+      # ⚠️ 지금 이게 통하는 이유: 홈·`/classes`가 빌드 표에는 ●(SSG)로 찍히지만 실제로는 HTML이
+      # 만들어지지 않는 동적 렌더라, 빌드 중 `getCatalog()`가 호출되지 않는다(.next/server/app 확인).
+      # 프리렌더 미달 원인을 고쳐 이 페이지들이 진짜로 정적 생성되면 빌드가 위 자리표시 URL로
+      # `course_catalog`를 조회하고 `unwrap()`이 던져 이 단계가 깨진다. 그때는 접근 가능한 테스트용
+      # Supabase를 연결하거나, 빌드 시 카탈로그 조회를 건너뛰도록 바꿀 것.
+      - name: Build
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+          NEXT_PUBLIC_TOSS_CLIENT_KEY: test_ck_placeholder

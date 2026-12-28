@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Atelier Crème** (`atelier-creme`) — a French-baking masterclass (VOD) platform. Next.js 15 App Router + Supabase (Auth/DB/Storage/RLS) + Mux (signed video) + TossPayments v2 (KRW settlement). Bilingual: Korean (`ko`, default) and English (`en`). Code comments and user-facing copy are Korean.
 
+## Codex 리뷰는 한국어로
+
+`/codex:review` 등 Codex 리뷰 결과는 **한국어로 받고 한국어로 전달**한다. Codex가 읽는 `AGENTS.md`의 "리뷰 출력 언어" 절에 같은 지시를 두었으므로 보통 한국어로 나오지만, 영어로 나오면 사용자에게 전달할 때 한국어로 옮길 것(경로·식별자·코드·`[P1]` 등 심각도 표기는 원문 유지). 슬래시 커맨드가 "stdout을 그대로 반환"하라고 해도 이 규약이 우선이다 — 사용자가 직접 요청한 사항이다.
+
 ## Commands
 
 Package manager is **pnpm** (enforced by `vercel.json` and the `pnpm` block in `package.json`).
