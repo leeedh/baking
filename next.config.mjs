@@ -1,4 +1,5 @@
 import createNextIntlPlugin from 'next-intl/plugin';
+import { isIndexingAllowed } from './src/lib/indexing.mjs';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
@@ -10,6 +11,11 @@ const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // 오픈 전에는 전 경로를 검색에서 뺀다(src/lib/indexing.mjs). 빌드 타임에 평가된다.
+  async headers() {
+    if (isIndexingAllowed(process.env.NEXT_PUBLIC_ALLOW_INDEXING)) return [];
+    return [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }];
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },

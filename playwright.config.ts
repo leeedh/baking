@@ -9,6 +9,9 @@ export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
+  // 원격 Supabase 왕복이 여러 번 겹치는 흐름은 느린 PC에서 기본 30초를 넘긴다.
+  timeout: 60_000,
+  expect: { timeout: 20_000 },
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: [['html', { open: 'never' }], ['list']],
