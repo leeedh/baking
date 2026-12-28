@@ -1,11 +1,15 @@
 import 'server-only';
 
+import { BRAND_INSTRUCTOR } from '@/lib/brand';
+import { defaultCoursePage } from '@/lib/course-page/defaults';
+import { parseCoursePage } from '@/lib/course-page/schema';
 import { pickLocale } from '@/lib/i18n-json';
 import { getAdminInquiries } from '@/lib/inquiries';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { unwrap } from '@/lib/supabase/query';
 import { createClient } from '@/lib/supabase/server';
 import type {
+  AdminCategory,
   AdminClassRow,
   AdminCourseEditorData,
   AdminDashboard,
@@ -14,16 +18,12 @@ import type {
   AdminOrderRow,
 } from '@/types';
 
-// 단일 브랜드(1인 파티시에) — courses에 강사명 컬럼이 없어 상수 표기(catalog.ts와 동일).
-const BRAND_INSTRUCTOR = '김소우 (Sowoo Kim)';
-
 const STATS_COLUMNS =
-  'course_id, title, instructor_title, price_krw, list_price_krw, status, sales_count, gross_krw, active_enrollments, avg_completion';
+  'course_id, title, price_krw, list_price_krw, status, sales_count, gross_krw, active_enrollments, avg_completion, created_at';
 
 type StatsRow = {
   course_id: string;
   title: unknown;
-  instructor_title: unknown;
   price_krw: number | null;
   list_price_krw: number | null;
   status: string | null;
@@ -31,14 +31,15 @@ type StatsRow = {
   gross_krw: number | null;
   active_enrollments: number | null;
   avg_completion: number | null;
+  created_at: string | null;
 };
 
 function toClassRow(row: StatsRow, locale: string): AdminClassRow {
   return {
     id: row.course_id,
     title: pickLocale(row.title, locale),
+    createdAt: row.created_at ?? '',
     instructor: BRAND_INSTRUCTOR,
-    instructorTitle: pickLocale(row.instructor_title, locale),
     price: row.price_krw ?? 0,
     listPrice: row.list_price_krw ?? row.price_krw ?? 0,
     status: row.status === 'published' ? 'published' : 'draft',
@@ -80,14 +81,43 @@ export async function getAdminDashboard(locale: string): Promise<AdminDashboard>
   const completionRate =
     studentsTotal > 0 ? Math.round((weightedCompletion / studentsTotal) * 10) / 10 : 0;
 
-  const [orders, inquiries] = await Promise.all([getRecentOrders(locale), getAdminInquiries()]);
+  const [orders, inquiries, categories] = await Promise.all([
+    getRecentOrders(locale),
+    getAdminInquiries(),
+    getAdminCategories(),
+  ]);
 
   return {
     kpi: { salesTotal, studentsTotal, completionRate },
     classes,
     orders,
     inquiries,
+    categories,
   };
+}
+
+/**
+ * 카테고리와 사용 중인 클래스 수(초안 포함). 읽기뿐이라 **운영자 본인 세션**으로 조회한다 —
+ * 호출부의 role 가드에 더해 RLS가 한 번 더 막는다.
+ */
+async function getAdminCategories(): Promise<AdminCategory[]> {
+  const supabase = await createClient();
+  const rows = await supabase
+    .from('course_categories')
+    .select('id, name_ko, name_en')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+  // 행을 받아 세면 API 응답 상한(max_rows)에서 잘린다 — 개수만 따로 묻는다.
+  return Promise.all(
+    (unwrap(rows, '카테고리') ?? []).map(async (c) => {
+      const used = await supabase
+        .from('courses')
+        .select('id', { count: 'exact', head: true })
+        .eq('category', c.name_ko);
+      unwrap(used, '클래스 카테고리');
+      return { id: c.id, nameKo: c.name_ko, nameEn: c.name_en, courseCount: used.count ?? 0 };
+    }),
+  );
 }
 
 /**
@@ -149,7 +179,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
     await admin
       .from('courses')
       .select(
-        'id, title, description, instructor_title, category, level, price_krw, list_price_krw, thumbnail_url, status',
+        'id, title, description, category, level, quiz_levels, quiz_tastes, price_krw, list_price_krw, thumbnail_url, status',
       )
       .eq('id', courseId)
       .maybeSingle(),
@@ -157,7 +187,7 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
   );
   if (!course) return null;
 
-  const [{ data }, { data: materialRows }] = await Promise.all([
+  const [{ data }, { data: materialRows }, pageRows, categories] = await Promise.all([
     admin
       .from('lessons')
       .select(
@@ -170,6 +200,8 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       .select('id, lesson_id, title, size_bytes, lessons!inner(course_id)')
       .eq('lessons.course_id', courseId)
       .order('created_at', { ascending: true }),
+    getCoursePageRows(courseId),
+    getAdminCategories(),
   ]);
 
   // 자료를 차시별로 묶는다(운영자 화면은 ko 표기 기준).
@@ -212,15 +244,62 @@ export async function getCourseEditor(courseId: string): Promise<AdminCourseEdit
       titleEn: pickRaw(course.title, 'en'),
       descriptionKo: pickRaw(course.description, 'ko'),
       descriptionEn: pickRaw(course.description, 'en'),
-      instructorTitleKo: pickRaw(course.instructor_title, 'ko'),
-      instructorTitleEn: pickRaw(course.instructor_title, 'en'),
       category: course.category ?? '',
       level: course.level ?? '',
+      quizLevels: course.quiz_levels,
+      quizTastes: course.quiz_tastes,
       priceKrw: course.price_krw ?? 0,
       listPriceKrw: course.list_price_krw,
       thumbnailUrl: course.thumbnail_url ?? '',
       status: course.status === 'published' ? 'published' : 'draft',
     },
     lessons,
+    page: pageRows,
+    categories: categories.map((c) => c.nameKo),
+  };
+}
+
+/**
+ * 상세페이지 초안·게시 상태. 편집 대상은 초안 → 공개본 → 기본 템플릿 순으로 고른다
+ *
+ * 초안·공개본은 **운영자 본인 세션**으로 읽는다 — 페이지의 role 가드에 더해 `course_page_drafts`의
+ * 관리자 SELECT 정책이 조회 시점에 한 번 더 막는다(가드 통과 뒤 권한이 회수된 경우).
+ * service_role로 바꾸지 말 것(작성본 미리보기 `getCoursePreview`와 같은 이중 방어).
+ *
+ * (처음 여는 클래스는 템플릿에서 시작하고, 게시만 해 두고 초안이 없는 경우도 이어서 고친다).
+ *
+ * 형식이 어긋난 jsonb는 버리고 다음 후보로 넘어간다 — 편집기가 열리지 않는 것보다
+ * 템플릿에서 다시 시작하는 편이 낫다. 단 **조회 실패**는 대체하지 않고 던진다.
+ */
+async function getCoursePageRows(courseId: string): Promise<AdminCourseEditorData['page']> {
+  const session = await createClient();
+  const [draftRes, publishedRes] = await Promise.all([
+    session
+      .from('course_page_drafts')
+      .select('sections, updated_at, editor_session')
+      .eq('course_id', courseId)
+      .maybeSingle(),
+    session
+      .from('courses')
+      .select('page_sections, page_published_at')
+      .eq('id', courseId)
+      .maybeSingle(),
+  ]);
+
+  // 조회 실패를 "초안 없음"으로 삼키면 대체 내용으로 열린 편집기의 다음 자동저장이
+  // 기존 초안을 통째로 덮는다 — 실패는 던져서 편집기를 아예 열지 않는다.
+  const draftRow = unwrap(draftRes, '상세페이지 초안');
+  const publishedRow = unwrap(publishedRes, '상세페이지 공개본');
+
+  const draft = parseCoursePage(draftRow?.sections);
+  const published = parseCoursePage(publishedRow?.page_sections);
+  return {
+    draft: draft ?? published ?? defaultCoursePage(),
+    // 형식이 깨진 초안이라도 행이 있으면 그 시각을 버전으로 넘긴다 — null로 넘기면 저장
+    // 함수가 "초안을 못 본 탭"으로 판정해 409만 계속 낸다(덮어써서 고칠 길이 막힌다).
+    draftUpdatedAt: draftRow?.updated_at ?? null,
+    draftSession: draftRow?.editor_session ?? null,
+    draftInvalid: draftRow != null && draft === null,
+    publishedAt: publishedRow?.page_published_at ?? null,
   };
 }

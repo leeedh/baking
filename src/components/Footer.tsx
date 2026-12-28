@@ -62,9 +62,9 @@ export default function Footer() {
         </div>
 
         <div>
-          <h4 className="font-serif text-lg font-bold text-gold mb-4">
+          <h2 className="font-serif text-lg font-bold text-gold mb-4">
             {t('footer.benefitsTitle')}
-          </h4>
+          </h2>
           <ul className="space-y-2 text-xs font-light text-cream/70">
             {(t.raw('footer.benefits') as string[]).map((item) => (
               <li key={item}>{item}</li>
@@ -73,9 +73,9 @@ export default function Footer() {
         </div>
 
         <div>
-          <h4 className="font-serif text-lg font-bold text-terracotta mb-4">
+          <h2 className="font-serif text-lg font-bold text-gold mb-4">
             {t('footer.supportTitle')}
-          </h4>
+          </h2>
           <ul className="space-y-2 text-xs font-light text-cream/70">
             <li className="flex items-center gap-1">
               <Mail size={12} /> support@ateliercreme.com

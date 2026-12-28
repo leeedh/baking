@@ -18,7 +18,7 @@ import { CATALOG_TAG } from './cache-tags';
 const API_DIR = join(process.cwd(), 'src', 'app', 'api');
 
 /** course_catalog 뷰(집계 포함)에 반영되는 테이블 — 이 테이블을 쓰면 카탈로그가 낡는다. */
-const CATALOG_BACKED_TABLES = ['courses', 'lessons', 'reviews'];
+const CATALOG_BACKED_TABLES = ['courses', 'lessons', 'reviews', 'course_categories'];
 
 const MUTATING_METHODS = ['POST', 'PATCH', 'PUT', 'DELETE'];
 
@@ -41,6 +41,17 @@ function callsCatalogWriteHelper(src: string): boolean {
   return CATALOG_WRITE_HELPERS.some((h) => src.includes(`${h.fn}(`));
 }
 
+/**
+ * 카탈로그 반영 테이블을 쓰는 DB 함수(RPC). 라우트가 `.from('courses').update(` 대신
+ * 이 함수를 부르면 아래 정규식에 걸리지 않아 **감시 대상에서 조용히 빠진다** — 헬퍼와 같은
+ * 사각지대라 RPC 호출도 쓰기로 셈한다. 무효화 책임은 그 라우트에 남는다.
+ */
+const CATALOG_WRITE_RPCS = ['publish_course_page', 'reorder_course_categories'];
+
+function callsCatalogWriteRpc(src: string): boolean {
+  return CATALOG_WRITE_RPCS.some((fn) => src.includes(`.rpc('${fn}'`));
+}
+
 /** src/app/api 아래 모든 route.ts를 리포 상대경로로. */
 function routeFiles(): string[] {
   return readdirSync(API_DIR, { recursive: true, encoding: 'utf-8' })
@@ -61,7 +72,10 @@ function read(rel: string): string {
  */
 function writesCatalogTable(src: string): boolean {
   const tables = CATALOG_BACKED_TABLES.join('|');
-  return new RegExp(`\\.from\\('(?:${tables})'\\)\\s*\\.(insert|update|upsert|delete)\\(`).test(src);
+  return (
+    callsCatalogWriteRpc(src) ||
+    new RegExp(`\\.from\\('(?:${tables})'\\)\\s*\\.(insert|update|upsert|delete)\\(`).test(src)
+  );
 }
 
 function hasMutatingHandler(src: string): boolean {
@@ -72,9 +86,16 @@ describe('카탈로그 캐시 무효화 (DC-51)', () => {
   const routes = routeFiles().map((rel) => ({ rel, src: read(rel) }));
   const direct = routes.filter((r) => hasMutatingHandler(r.src) && writesCatalogTable(r.src));
   const viaHelper = routes.filter(
-    (r) => hasMutatingHandler(r.src) && !writesCatalogTable(r.src) && callsCatalogWriteHelper(r.src),
+    (r) =>
+      hasMutatingHandler(r.src) && !writesCatalogTable(r.src) && callsCatalogWriteHelper(r.src),
   );
   const suspects = [...direct, ...viaHelper].map((r) => r.rel);
+
+  it('RPC로 쓰는 게시 라우트도 감시 대상에 남는다', () => {
+    expect(direct.map((r) => r.rel.replaceAll('\\', '/'))).toContain(
+      'src/app/api/admin/courses/[id]/page/publish/route.ts',
+    );
+  });
 
   it('감시 대상 라우트를 실제로 찾아낸다', () => {
     // 스캐너가 0건을 반환하면 아래 검사가 통째로 무의미해진다(항상 통과하는 검사 금지).

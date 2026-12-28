@@ -1,8 +1,10 @@
+import type { CoursePage } from '@/lib/course-page/schema';
+import type { SectionView } from '@/lib/course-page/view';
+
 export interface ClassItem {
   id: string;
   title: string;
   instructor: string;
-  instructorTitle: string;
   description: string;
   price: number;
   originalPrice: number;
@@ -14,6 +16,9 @@ export interface ClassItem {
   duration: string;
   studentsCount: number;
   tags: string[];
+  /** 추천 진단 대상. 캐시된 옛 값에는 없을 수 있다. */
+  quizLevels?: string[];
+  quizTastes?: string[];
 }
 
 export interface CurriculumLesson {
@@ -78,6 +83,11 @@ export interface CourseDetail {
   courseId: string;
   chapters: DetailChapter[];
   reviews: ReviewItem[];
+  /**
+   * 강사가 구성한 상세페이지 섹션(게시본을 현재 로케일로 매핑, 숨김·빈 섹션 제외).
+   * 게시한 적이 없으면 null — 화면은 대표 요약 + 커리큘럼으로 폴백한다.
+   */
+  pageSections: SectionView[] | null;
   /** 활성 수강권 보유 여부 — 후기 작성 폼 노출 조건(DC-60). */
   canReview: boolean;
   /** 이미 작성한 본인 후기(클래스당 1건). 없으면 null. */
@@ -107,7 +117,8 @@ export interface AdminClassRow {
   id: string;
   title: string;
   instructor: string;
-  instructorTitle: string;
+  /** courses.created_at(ISO). */
+  createdAt: string;
   price: number;
   listPrice: number;
   status: 'draft' | 'published';
@@ -153,6 +164,16 @@ export interface AdminDashboard {
   orders: AdminOrderRow[];
   /** 운영자 문의 큐(미답변 우선). */
   inquiries: InquiryRow[];
+  categories: AdminCategory[];
+}
+
+/** 운영자 대시보드의 강좌 카테고리 행. */
+export interface AdminCategory {
+  id: string;
+  nameKo: string;
+  nameEn: string;
+  /** 이 카테고리를 쓰는 클래스 수(초안 포함). */
+  courseCount: number;
 }
 
 /** 운영자 화면의 자료 행(Storage 경로는 노출하지 않음). */
@@ -193,18 +214,38 @@ export interface AdminCourseInfo {
   titleEn: string;
   descriptionKo: string;
   descriptionEn: string;
-  instructorTitleKo: string;
-  instructorTitleEn: string;
   category: string;
   level: string;
+  quizLevels: string[];
+  quizTastes: string[];
   priceKrw: number;
   listPriceKrw: number | null;
   thumbnailUrl: string;
   status: 'draft' | 'published';
 }
 
-/** 클래스 통합 편집기 서버 로드 결과(클래스 정보 + 커리큘럼). */
+/** 편집기의 상세페이지 상태(초안 + 게시 시각). */
+export interface AdminCoursePage {
+  /** 편집 대상. 초안이 없으면 공개본, 그것도 없으면 기본 템플릿. */
+  draft: CoursePage;
+  /** 초안 저장 시각(없으면 아직 저장한 초안이 없다). */
+  draftUpdatedAt: string | null;
+  /** 초안을 마지막으로 쓴 편집 세션(탭). 브라우저 백업 복구 판정에 쓴다. */
+  draftSession: string | null;
+  /**
+   * 초안 행은 있는데 형식이 깨져 공개본·템플릿으로 대신 열었다. 화면 내용이 서버 초안과
+   * 다르므로 저장된 것으로 보면 안 된다(그대로 게시하면 깨진 행을 검증하다 422가 난다).
+   */
+  draftInvalid: boolean;
+  /** 마지막 게시 시각(없으면 한 번도 게시하지 않았다). */
+  publishedAt: string | null;
+}
+
+/** 클래스 통합 편집기 서버 로드 결과(클래스 정보 + 커리큘럼 + 상세페이지). */
 export interface AdminCourseEditorData {
   course: AdminCourseInfo;
   lessons: AdminLesson[];
+  page: AdminCoursePage;
+  /** 선택할 수 있는 카테고리(한국어 이름, 표시 순). */
+  categories: string[];
 }

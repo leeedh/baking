@@ -129,7 +129,7 @@ export default function LandingScrubHero({ asset = DEFAULT_ASSET }: { asset?: Sc
     });
   }, []);
 
-  const { trackRef, videoRef, active, reduced, readDiagnostics } = useScrollScrub({
+  const { trackRef, videoRef, active, reduced, failed, readDiagnostics } = useScrollScrub({
     duration: asset.duration,
     fps: asset.fps,
     onFrame,
@@ -237,7 +237,8 @@ export default function LandingScrubHero({ asset = DEFAULT_ASSET }: { asset?: Sc
       ref={trackRef}
       aria-labelledby="landing-scrub-heading"
       className="landing-scrub relative"
-      data-active={active || undefined}
+      /* SSR부터 'on' — hydration 뒤에 배치를 바꾸면 stage가 통째로 밀린다(CLS 0.409 실측). */
+      data-scrub={reduced || failed ? 'off' : 'on'}
       data-portrait-fit={asset.portraitScale ? true : undefined}
       style={
         {

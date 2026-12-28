@@ -9,8 +9,11 @@ import type { ScrubAsset } from './LandingScrubHero';
  *
  * 원본은 `assets/source/flamingo2.mp4`(2560x1440, 10.125초, 24fps)다 — 키프레임이
  * 첫 프레임 하나뿐이라 임의 지점 seek마다 처음부터 디코딩했다. 아래 파일은
- * 케이크 영상과 같은 규격으로 재인코딩한 것이다: 720p · 전 프레임 키프레임
- * (`-g 1`) · 오디오 제거 · faststart(moov 앞으로). 243프레임 그대로다.
+ * 재인코딩한 것이다: 720p · 키프레임 6프레임 간격 · B프레임 없음
+ * (`-crf 23 -g 6 -keyint_min 6 -bf 0`) · 오디오 제거 · faststart(moov 앞으로).
+ * 전 프레임 키프레임(6.5MB)에서 2.8MB로 줄였고, CPU 4배 스로틀 데스크톱 Chrome
+ * 소프트웨어 디코딩에서 seek 지연은 나빠지지 않았다. **B프레임을 켜지 말 것** —
+ * 같은 `-g 6`에서 seek 지연이 늘었다.
  *
  * **배경을 크림(#faf4ea)으로 색보정했다** — `colorchannelmixer=rr=1.11:gg=1.12:bb=1.11`.
  * 히어로는 영상 위에 크림 스크림(상·하 그라디언트, 좌우 비네트)을 고정으로 덮는데,
@@ -23,10 +26,12 @@ import type { ScrubAsset } from './LandingScrubHero';
  * 첫 화면이 비어 보였다. 7프레임째는 짤주머니가 들어와 깍지가 받침에 닿기 직전이다.
  * 결과는 236프레임 · 9.83초.
  *
- * 포스터는 뽑아 두지 않았다 — 모션 감소 분기는 빈 자리만 남긴다.
+ * 포스터는 첫 프레임이다 — 영상이 오기 전 첫 화면과 모션 감소 분기에 쓴다.
+ * 영상을 교체하면 함께 다시 뽑을 것.
  */
 export const FLAMINGO_ASSET: ScrubAsset = {
   src: '/landing/flamingo2-scrub.mp4',
+  poster: '/landing/flamingo2-poster.webp',
   duration: 9.75,
   fps: 24,
   /* 케이크(7.2초)와 같은 스크롤 거리에 이 영상을 넣으면 1.35배 빠르게 감긴다.

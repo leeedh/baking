@@ -11,13 +11,14 @@ import { z } from 'zod';
 const BodySchema = z.object({
   titleKo: z.string().trim().min(1).max(200),
   titleEn: z.string().trim().max(200).optional().default(''),
-  instructorTitleKo: z.string().trim().max(200).optional().default(''),
-  instructorTitleEn: z.string().trim().max(200).optional().default(''),
   priceKrw: z.number().int().min(0),
   listPriceKrw: z.number().int().min(0).optional(),
   category: z.string().trim().max(80).optional(),
   level: z.enum(['초급', '중급', '상급']).optional(),
 });
+
+const invalidCategory = () =>
+  problem(400, 'invalid-category', 'Unknown category', '없는 카테고리입니다. 새로고침해 주세요.');
 
 /** slug 후보 생성: 소문자·영숫자·하이픈. 비ASCII(한글) 제거 후 비면 course-<rand>. */
 function toSlug(titleEn: string, titleKo: string): string {
@@ -39,7 +40,12 @@ export async function POST(request: Request) {
 
   const parsed = BodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return problem(400, 'invalid-request', 'Invalid request body', '요청 형식이 올바르지 않습니다.');
+    return problem(
+      400,
+      'invalid-request',
+      'Invalid request body',
+      '요청 형식이 올바르지 않습니다.',
+    );
   }
   const b = parsed.data;
   const admin = createAdminClient();
@@ -57,15 +63,15 @@ export async function POST(request: Request) {
     .insert({
       slug,
       title: { ko: b.titleKo, en: b.titleEn || b.titleKo },
-      instructor_title: { ko: b.instructorTitleKo, en: b.instructorTitleEn || b.instructorTitleKo },
       price_krw: b.priceKrw,
       list_price_krw: b.listPriceKrw ?? null,
-      category: b.category ?? null,
+      category: b.category || null,
       level: b.level ?? null,
       status: 'draft',
     })
     .select('id, slug')
     .single();
+  if (error?.code === '23503') return invalidCategory();
   if (error || !course) {
     return problemWithCause(
       500,
@@ -78,6 +84,6 @@ export async function POST(request: Request) {
 
   // DC-51 · 신규 클래스는 draft라 즉시 노출되진 않지만, 캐시 키를 일관되게 유지한다.
   revalidateTag(CATALOG_TAG);
-  
+
   return NextResponse.json({ id: course.id, slug: course.slug }, { status: 201 });
 }

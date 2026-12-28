@@ -4,11 +4,7 @@ import Button from '@/components/ui/Button';
 import SectionHeading from '@/components/ui/SectionHeading';
 import { useRevealOnScroll } from '@/hooks/useRevealOnScroll';
 import { cn } from '@/lib/cn';
-import {
-  ALL_CATEGORIES,
-  CATEGORY_FILTER_VALUES,
-  courseCategoryLabelKey,
-} from '@/lib/course-categories';
+import { ALL_CATEGORIES, type CourseCategory, categoryLabel } from '@/lib/course-categories';
 import { BadgeAlert, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type CSSProperties, useState } from 'react';
@@ -18,6 +14,7 @@ import ClassCard from './ClassCard';
 interface ClassCatalogGridProps {
   /** course_catalog 뷰에서 서버가 로드한 게시 클래스 목록. */
   classes: ClassItem[];
+  categories: CourseCategory[];
   /** DC-96 · 홈 히어로 검색이 `/classes?q=`로 넘겨준 초기 검색어. */
   initialSearchQuery?: string;
 }
@@ -25,6 +22,7 @@ interface ClassCatalogGridProps {
 // DC-96 · 전체 클래스 그리드 + 검색·카테고리 필터. 온라인 클래스 페이지(/classes) 본체.
 export default function ClassCatalogGrid({
   classes,
+  categories,
   initialSearchQuery = '',
 }: ClassCatalogGridProps) {
   const t = useTranslations();
@@ -81,7 +79,7 @@ export default function ClassCatalogGrid({
                   aria-label={t('sections.catalog.filterAria')}
                   className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 w-full md:w-auto"
                 >
-                  {CATEGORY_FILTER_VALUES.map((cat) => (
+                  {[ALL_CATEGORIES, ...categories.map((c) => c.value)].map((cat) => (
                     <button
                       type="button"
                       key={cat}
@@ -98,9 +96,7 @@ export default function ClassCatalogGrid({
                     >
                       {cat === ALL_CATEGORIES
                         ? t('sections.catalog.allCategories')
-                        : courseCategoryLabelKey(cat)
-                          ? t(`sections.catalog.category.${courseCategoryLabelKey(cat)}`)
-                          : cat}
+                        : categoryLabel(categories, cat)}
                     </button>
                   ))}
                 </div>
@@ -149,7 +145,7 @@ export default function ClassCatalogGrid({
                 // 스태거 — 한 행이 순차로 떠오르게 한다(4열이므로 4개 주기).
                 style={{ '--reveal-delay': `${(i % 4) * 70}ms` } as CSSProperties}
               >
-                <ClassCard cls={cls} />
+                <ClassCard cls={cls} imageLoading={i === 0 ? 'lcp' : i < 3 ? 'eager' : undefined} />
               </div>
             ))}
           </div>

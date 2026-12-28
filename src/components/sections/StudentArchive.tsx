@@ -6,9 +6,8 @@ import { useRouter } from '@/i18n/navigation';
 import { cn } from '@/lib/cn';
 import {
   ALL_CATEGORIES,
-  CATEGORY_FILTER_VALUES,
-  COURSE_CATEGORIES,
-  courseCategoryLabelKey,
+  ARCHIVE_WORK_CATEGORIES as COURSE_CATEGORIES,
+  archiveCategoryLabelKey as courseCategoryLabelKey,
 } from '@/lib/course-categories';
 import { Star } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -52,8 +51,7 @@ const STUDENT_WORKS = [
   },
 ];
 
-/** 카탈로그와 같은 카테고리 값을 쓴다 — 라벨은 sections.catalog.category.*. */
-const ARCHIVE_CATEGORIES = CATEGORY_FILTER_VALUES;
+const ARCHIVE_CATEGORIES: string[] = [ALL_CATEGORIES, ...COURSE_CATEGORIES.map((c) => c.value)];
 
 // DC-96 · 수강생 실습 아카이브. 홈(게이트웨이)의 신뢰 형성 섹션.
 export default function StudentArchive() {
@@ -159,7 +157,11 @@ export default function StudentArchive() {
                       <span className="text-[11px] font-bold text-brown truncate">
                         {copy?.studentName}
                       </span>
-                      <div className="flex text-gold-deep shrink-0" aria-label={t('ratingAria')}>
+                      <div
+                        role="img"
+                        className="flex text-gold-deep shrink-0"
+                        aria-label={t('ratingAria')}
+                      >
                         <Star size={10} className="fill-current" />
                         <Star size={10} className="fill-current" />
                         <Star size={10} className="fill-current" />

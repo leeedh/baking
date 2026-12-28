@@ -1,7 +1,7 @@
 import LandingScreen from '@/components/landing/LandingScreen';
 import { landingDisplayFont } from '@/components/landing/font';
 import { FLAMINGO_ASSET } from '@/components/landing/scrub-assets';
-import { getCatalog } from '@/lib/catalog';
+import { getCatalog, getCategories } from '@/lib/catalog';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
@@ -34,10 +34,10 @@ export default async function LandingCandidateTwoPage({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const classes = await getCatalog(locale);
+  const [classes, categories] = await Promise.all([getCatalog(locale), getCategories(locale)]);
   return (
     <div className={landingDisplayFont.variable}>
-      <LandingScreen classes={classes} scrubAsset={FLAMINGO_ASSET} />
+      <LandingScreen classes={classes} categories={categories} scrubAsset={FLAMINGO_ASSET} />
     </div>
   );
 }

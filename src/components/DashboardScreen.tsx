@@ -1,5 +1,6 @@
 'use client';
 
+import CategoryManager from '@/components/admin/CategoryManager';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -7,10 +8,11 @@ import { Input, Textarea } from '@/components/ui/Field';
 import Modal from '@/components/ui/Modal';
 import { useAdminMutation } from '@/hooks/useAdminMutation';
 import { Link } from '@/i18n/navigation';
+import { ADMIN_SORTS, type AdminSortKey, sortAdminClasses } from '@/lib/admin-sort';
 import { readError } from '@/lib/api/read-error';
-import { formatCount, formatKrw } from '@/lib/format';
+import { formatCount, formatDate as formatDay, formatKrw } from '@/lib/format';
 import { ADMIN_INQUIRY_STATUS, ORDER_STATUS } from '@/lib/status-badges';
-import type { AdminClassRow, AdminKpi, AdminOrderRow, InquiryRow } from '@/types';
+import type { AdminCategory, AdminClassRow, AdminKpi, AdminOrderRow, InquiryRow } from '@/types';
 import {
   Coins,
   Filter,
@@ -23,7 +25,7 @@ import {
   Users,
 } from 'lucide-react';
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Props = {
   initialKpi: AdminKpi;
@@ -31,6 +33,7 @@ type Props = {
   initialOrders: AdminOrderRow[];
   /** DC-97 · 운영자 문의 큐(미답변 우선). */
   initialInquiries: InquiryRow[];
+  initialCategories: AdminCategory[];
 };
 
 function formatDate(iso: string | null): string {
@@ -49,12 +52,21 @@ export default function DashboardScreen({
   initialClasses,
   initialOrders,
   initialInquiries,
+  initialCategories,
 }: Props) {
   const kpi = initialKpi;
-  const classList = initialClasses;
+  const [sortKey, setSortKey] = useState<AdminSortKey>('revenue-desc');
+  const classList = sortAdminClasses(initialClasses, sortKey);
+  const sortLabel = ADMIN_SORTS.find((s) => s.key === sortKey)?.label;
   const orderList = initialOrders;
 
   const { busy, error, setError, runMutation } = useAdminMutation();
+
+  // 삭제된 클래스의 남은 Storage 파일 정리를 조용히 이어 간다(클래스 삭제가 시간 예산 안에 다
+  // 못 지운 접두어). 화면과 무관한 최선 노력이라 결과·실패를 표시하지 않는다.
+  useEffect(() => {
+    void fetch('/api/admin/storage-cleanup', { method: 'POST' }).catch(() => {});
+  }, []);
 
   // DC-97 문의 답변
   const [answeringId, setAnsweringId] = useState<string | null>(null);
@@ -237,9 +249,20 @@ export default function DashboardScreen({
               단가 조정·게시 상태 전환이 실시간으로 반영됩니다.
             </p>
           </div>
-          <span className="text-xs font-semibold text-brown-medium flex items-center gap-1">
-            <Filter size={13} aria-hidden /> 정렬: 높은 매출 순
-          </span>
+          <label className="text-xs font-semibold text-brown-medium flex items-center gap-1.5">
+            <Filter size={13} aria-hidden /> 정렬
+            <select
+              value={sortKey}
+              onChange={(e) => setSortKey(e.target.value as AdminSortKey)}
+              className="min-h-9 px-2 border border-brown-light rounded-lg bg-white text-xs font-bold text-brown cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {ADMIN_SORTS.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         {classList.length === 0 ? (
@@ -251,10 +274,10 @@ export default function DashboardScreen({
           <section className="overflow-x-auto" tabIndex={0} aria-labelledby="hd-classes-table">
             <table
               id="tbl-baking-classes"
-              className="w-full text-left border-collapse min-w-[720px]"
+              className="w-full text-left border-collapse min-w-[820px]"
             >
               <caption className="sr-only">
-                클래스별 판매 실적 — 높은 매출 순으로 정렬됨. 각 행에서 단가 조정과 게시 상태 전환을
+                클래스별 판매 실적 — {sortLabel}으로 정렬됨. 각 행에서 단가 조정과 게시 상태 전환을
                 할 수 있습니다.
               </caption>
               <thead>
@@ -265,8 +288,11 @@ export default function DashboardScreen({
                   <th scope="col" className="py-4 px-6">
                     상태
                   </th>
+                  <th scope="col" className="py-4 px-6">
+                    등록일
+                  </th>
                   <th scope="col" className="py-4 px-6 text-right">
-                    정가
+                    판매가
                   </th>
                   <th scope="col" className="py-4 px-6 text-right">
                     판매 수량
@@ -296,7 +322,7 @@ export default function DashboardScreen({
 
                     <td className="py-4 px-6">
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                        className={`whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded ${
                           item.status === 'published'
                             ? 'bg-emerald-50 text-emerald-700'
                             : 'bg-brown-medium/10 text-brown-medium'
@@ -304,6 +330,10 @@ export default function DashboardScreen({
                       >
                         {item.status === 'published' ? '게시됨' : '초안'}
                       </span>
+                    </td>
+
+                    <td className="py-4 px-6 whitespace-nowrap text-xs text-brown-medium">
+                      {formatDay(item.createdAt, 'ko') || '—'}
                     </td>
 
                     <td className="py-4 px-6 text-right font-mono font-medium">
@@ -394,6 +424,8 @@ export default function DashboardScreen({
           </section>
         )}
       </div>
+
+      <CategoryManager categories={initialCategories} />
 
       {/* ORDERS · REFUND TABLE (DC-34) */}
       <div className="mt-10 bg-white rounded-2xl border border-brown-light shadow-sm overflow-hidden">

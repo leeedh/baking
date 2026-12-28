@@ -2,9 +2,12 @@ import { assertSameOrigin } from '@/lib/api/origin';
 import { problem, problemWithCause } from '@/lib/api/problem';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { CATALOG_TAG } from '@/lib/cache-tags';
+import { QUIZ_LEVELS, QUIZ_TASTES } from '@/lib/quiz/match';
+import { runStorageCleanup } from '@/lib/storage/cleanup-runner';
+import { COURSE_IMAGE_BUCKET, ownedImageKey } from '@/lib/storage/course-image';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidateTag } from 'next/cache';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import type { TablesUpdate } from '../../../../../../supabase/database.types';
 
@@ -17,10 +20,10 @@ const BodySchema = z
     titleEn: z.string().trim().max(200).optional(),
     descriptionKo: z.string().trim().max(5000).optional(),
     descriptionEn: z.string().trim().max(5000).optional(),
-    instructorTitleKo: z.string().trim().max(200).optional(),
-    instructorTitleEn: z.string().trim().max(200).optional(),
     category: z.string().trim().max(80).nullable().optional(),
     level: z.enum(['초급', '중급', '상급']).nullable().optional(),
+    quizLevels: z.array(z.enum(QUIZ_LEVELS)).max(QUIZ_LEVELS.length).optional(),
+    quizTastes: z.array(z.enum(QUIZ_TASTES)).max(QUIZ_TASTES.length).optional(),
     priceKrw: z.number().int().min(0).optional(),
     listPriceKrw: z.number().int().min(0).nullable().optional(),
     status: z.enum(['draft', 'published']).optional(),
@@ -58,7 +61,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const parsed = BodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return problem(400, 'invalid-request', 'Invalid request body', '요청 형식이 올바르지 않습니다.');
+    return problem(
+      400,
+      'invalid-request',
+      'Invalid request body',
+      '요청 형식이 올바르지 않습니다.',
+    );
   }
   const b = parsed.data;
 
@@ -70,19 +78,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (b.status !== undefined) patch.status = b.status;
   if (b.category !== undefined) patch.category = b.category;
   if (b.level !== undefined) patch.level = b.level;
+  if (b.quizLevels !== undefined) patch.quiz_levels = b.quizLevels;
+  if (b.quizTastes !== undefined) patch.quiz_tastes = b.quizTastes;
 
   // jsonb 필드는 기존 값을 읽어 병합해야 반대편 로케일이 날아가지 않는다.
   const touchesI18n =
     b.titleKo !== undefined ||
     b.titleEn !== undefined ||
     b.descriptionKo !== undefined ||
-    b.descriptionEn !== undefined ||
-    b.instructorTitleKo !== undefined ||
-    b.instructorTitleEn !== undefined;
+    b.descriptionEn !== undefined;
   if (touchesI18n) {
     const { data: current } = await admin
       .from('courses')
-      .select('title, description, instructor_title')
+      .select('title, description')
       .eq('id', id)
       .maybeSingle();
     if (!current) {
@@ -94,13 +102,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (b.descriptionKo !== undefined || b.descriptionEn !== undefined) {
       patch.description = mergeI18n(current.description, b.descriptionKo, b.descriptionEn);
     }
-    if (b.instructorTitleKo !== undefined || b.instructorTitleEn !== undefined) {
-      patch.instructor_title = mergeI18n(
-        current.instructor_title,
-        b.instructorTitleKo,
-        b.instructorTitleEn,
-      );
-    }
   }
 
   const { data: course, error } = await admin
@@ -109,13 +110,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .eq('id', id)
     .select('id, status, price_krw, list_price_krw')
     .single();
-  if (error || !course) {
+  if (error?.code === '23503') {
     return problem(
-      404,
-      'course-not-found',
-      'Course not found',
-      '클래스를 찾을 수 없습니다.',
+      400,
+      'invalid-category',
+      'Unknown category',
+      '없는 카테고리입니다. 새로고침해 주세요.',
     );
+  }
+  // PGRST116 = 갱신된 행이 없음. 그 밖의 오류를 "없는 클래스"로 알리면 원인을 찾을 수 없다.
+  if (error && error.code !== 'PGRST116') {
+    return problemWithCause(
+      500,
+      'course-update-failed',
+      'Course update failed',
+      '클래스를 저장하지 못했습니다.',
+      error,
+    );
+  }
+  if (!course) {
+    return problem(404, 'course-not-found', 'Course not found', '클래스를 찾을 수 없습니다.');
   }
 
   // DC-51 · 게시 상태·가격이 카탈로그 캐시의 정확성 그 자체다. 이 호출이 빠지면
@@ -190,24 +204,32 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     );
   }
 
+  // 행이 지워졌으니 캐시부터 무효화한다 — 아래 파일 정리는 개수 제한이 없어 함수 시간 한도를
+  // 넘길 수 있고, 그러면 삭제된 클래스가 카탈로그 캐시에 남는다. 정리는 그 뒤의 최선 노력이다.
+  revalidateTag(CATALOG_TAG);
+
   // 행 삭제가 확정된 뒤에만 파일을 치운다(실패해도 고아 파일이 남을 뿐 데이터는 일관적).
   if (materialPaths.length > 0) {
     await admin.storage.from('course-materials').remove(materialPaths);
   }
-  const cover = ownedThumbnailKey(course.thumbnail_url);
-  if (cover) await admin.storage.from('course-images').remove([cover]);
-
-  revalidateTag(CATALOG_TAG);
+  const cover = ownedImageKey(course.thumbnail_url);
+  if (cover) await admin.storage.from(COURSE_IMAGE_BUCKET).remove([cover]);
+  // 상세페이지 섹션 사진은 초안에서 뺀 것도 버킷에 남아 있고 개수 제한이 없다 — 요청 안에서
+  // 전부 지우다 시간 한도를 넘기면 행은 이미 지워져 재시도가 404로 끝난다. 그래서 행 삭제와 같은
+  // 트랜잭션에서 트리거가 정리 작업(storage_cleanup_jobs, pages/<courseId>/)을 남기고, 여기서는
+  // 시간 예산 안에서만 처리한다. 못 끝낸 작업은 남아 다음 처리(다음 삭제·운영자 대시보드의
+  // POST /api/admin/storage-cleanup)가 이어 간다.
+  // 행 삭제는 이미 확정됐다 — 정리는 응답을 보낸 뒤(after)에 돌린다. 시간 예산은 배치 사이에서만
+  // 확인되므로 Storage 요청 하나가 멈추면 예산을 넘길 수 있고, 응답을 기다리게 하면 이미 지워진
+  // 클래스의 삭제가 시간 초과로 보인다. 못 끝낸 작업은 대기열에 남아 이어서 처리된다.
+  after(async () => {
+    try {
+      const cleanup = await runStorageCleanup(5_000);
+      if (cleanup.error) console.error('[course-delete] 정리 대기열을 읽지 못함', cleanup.error);
+    } catch (e) {
+      console.error('[course-delete] 정리 처리 예외', e);
+    }
+  });
 
   return new NextResponse(null, { status: 204 });
-}
-
-/** 커버가 우리 버킷의 객체면 그 키를 돌려준다(외부 URL은 건드리지 않는다). */
-function ownedThumbnailKey(url: string | null): string | null {
-  if (!url) return null;
-  const marker = '/storage/v1/object/public/course-images/';
-  const at = url.indexOf(marker);
-  if (at === -1) return null;
-  const key = url.slice(at + marker.length).split('?')[0];
-  return key ? decodeURIComponent(key) : null;
 }
