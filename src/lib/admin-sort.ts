@@ -31,3 +31,13 @@ export function sortAdminClasses<T extends Sortable>(rows: T[], key: AdminSortKe
     return sign * (a[FIELD[by]] - b[FIELD[by]]) || -byCreated(a, b);
   });
 }
+
+/** 표 머리글의 `aria-sort`. 정렬 중인 열에만 값을 준다. */
+export function ariaSortFor(
+  column: 'revenue' | 'price' | 'sales' | 'created',
+  key: AdminSortKey,
+): 'ascending' | 'descending' | undefined {
+  const [by, dir] = key.split('-');
+  if (by !== column) return undefined;
+  return dir === 'asc' ? 'ascending' : 'descending';
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_SORTS, sortAdminClasses } from './admin-sort';
+import { ADMIN_SORTS, ariaSortFor, sortAdminClasses } from './admin-sort';
 
 const row = (
   id: string,
@@ -47,5 +47,13 @@ describe('운영자 강의 목록 정렬', () => {
   it('값이 같으면 최근 등록이 먼저다', () => {
     const tied = [row('old', '2026-01-01', 0, 0, 0), row('new', '2026-05-01', 0, 0, 0)];
     expect(sortAdminClasses(tied, 'revenue-desc')[0].id).toBe('new');
+  });
+});
+
+describe('ariaSortFor', () => {
+  it('정렬 중인 열에만 방향을 돌려준다', () => {
+    expect(ariaSortFor('price', 'price-asc')).toBe('ascending');
+    expect(ariaSortFor('price', 'price-desc')).toBe('descending');
+    expect(ariaSortFor('sales', 'price-asc')).toBeUndefined();
   });
 });

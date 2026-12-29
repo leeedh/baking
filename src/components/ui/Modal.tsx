@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/cn';
+import { inertSiblings } from '@/lib/inert-siblings';
 import { X } from 'lucide-react';
 import { AnimatePresence, useIsPresent, useReducedMotion } from 'motion/react';
 // `motion/react-m`은 요소별 named export(`div`·`button`…)라 네임스페이스로 받는다.
@@ -8,7 +9,8 @@ import { AnimatePresence, useIsPresent, useReducedMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /** `--ease-out-soft`(globals.css)와 같은 곡선. 브랜드 모션을 CSS와 한 벌로 유지한다. */
 const EASE_OUT_SOFT = [0.22, 1, 0.36, 1] as const;
@@ -109,14 +111,23 @@ export default function Modal({
     }
   }, []);
 
+  // 배경을 inert로 만들려면 모달이 `main` 밖(body 직속)에 있어야 한다. 서버에는 document가 없다.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
 
     restoreRef.current = document.activeElement as HTMLElement | null;
 
     // 배경 스크롤 락
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const backdrop = panelRef.current?.parentElement;
+    const restoreInert = backdrop
+      ? inertSiblings(Array.from(document.body.children) as HTMLElement[], backdrop)
+      : undefined;
 
     // 첫 인터랙티브 요소(없으면 패널 자체)로 초기 포커스
     const nodes = focusableNodes(panelRef.current);
@@ -126,9 +137,11 @@ export default function Modal({
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = prevOverflow;
+      // inert를 먼저 풀어야 배경의 트리거가 포커스를 받는다.
+      restoreInert?.();
       restoreRef.current?.focus();
     };
-  }, [open, onKeyDown]);
+  }, [open, mounted, onKeyDown]);
 
   /**
    * **`if (!open) return null`로 두지 말 것** — 그러면 닫힘이 한 프레임에 끝나 등장만
@@ -144,7 +157,9 @@ export default function Modal({
    * 패널의 버튼으로 들어갈 수 있었다. 그 판정을 `ModalSurface`가 맡는다 — 이유는 그쪽
    * 주석 참조.
    */
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <ModalSurface
@@ -163,7 +178,8 @@ export default function Modal({
           {children}
         </ModalSurface>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 

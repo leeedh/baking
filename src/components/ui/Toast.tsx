@@ -86,7 +86,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] pointer-events-none">
+      {/* 모달이 열려도 안내는 읽혀야 한다(lib/inert-siblings.ts). */}
+      <div
+        data-inert-exempt
+        className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] pointer-events-none"
+      >
         <ToastRegion
           items={errors}
           role="alert"
